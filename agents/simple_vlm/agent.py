@@ -47,6 +47,7 @@ explore: true only if the thing you need is not in the photo and the robot shoul
 stop: true when everything the human asked is done and there is nothing more to do: the robot then stands still
   and waits for the human's next message. Also true if the human tells you to stop or wait.
 answer: what the task asks you to say, if anything.
+A question from the human ("what do you see?") is answered in note and answer with stop true: do not drive for it.
 Be strict: posters, flags and signs on walls are not objects. If unsure, target null and let the robot explore."""
 
 STEP = 1.5          # waypoint grid, m
@@ -172,6 +173,7 @@ class SimpleVLM(BaseAgent):
         (d, out.usage), self.reply = self.reply, None
         if self.asked_n == len(self.human):   # this reply has read the latest message
             self.heard = False
+        self.handled_was = self.handled_n
         self.handled_n = max(self.handled_n, self.asked_n)   # these messages are now acted on
         confirming = self.arrived_at is not None and self.photo_t >= self.arrived_at
         note = str(d.get("note", ""))[:150]
@@ -191,24 +193,30 @@ class SimpleVLM(BaseAgent):
             self.arrived_at = None
             note += " (the point I drove to was not it)"
         self.memory = (self.memory + [f"{obs.time:.0f}s: {note}"])[-self.memory_len:]
-        if d.get("stop") and self.goal and self.goal[0] == "move":
-            d["stop"] = False            # the human's own command (map click / move) is still running: the model
-                                         # may not cancel it (it answered "stop, waiting" mid-drive); it ends on arrival
+        new = [h.get("text", "") for h in self.human[self.handled_was:self.asked_n] if isinstance(h, dict)]
+        if new and new[-1].rstrip().endswith("?"):
+            d.update(move=None, target=None, explore=False, stop=True)   # a question: answer it, don't drive
+        mv_ok = isinstance(d.get("move"), list) and any(d["move"])
+        if d.get("stop") and mv_ok:
+            d["stop"] = False            # the small model often sends a move together with stop: the move wins
+        if d.get("stop") and self.goal and self.goal[0] == "click":
+            d["stop"] = False            # the human's map click is still running: the model may not cancel it
+                                         # (it answered "stop, waiting" mid-drive); it ends on arrival
         if d.get("stop"):                # all done: stand still until the human speaks again
             self.stopped, self.goal, self.explore, self.pending_px = True, None, False, None
             out.cancel = True
             self.memory = (self.memory + [f"{obs.time:.0f}s: {note} (stopped, waiting for the human)"])[-self.memory_len:]
             return
         self.explore = bool(d.get("explore"))
-        mv = d.get("move") if not (self.goal and self.goal[0] == "move") else None
+        mv = d.get("move") if not (self.goal and self.goal[0] in ("move", "click")) else None
         if isinstance(mv, list) and len(mv) == 2 and all(isinstance(v, (int, float)) for v in mv) and any(mv):
             f, l = (max(-5.0, min(5.0, float(v))) for v in mv)
             x, y, h = obs.pose
             xy = (x + f * math.cos(h) - l * math.sin(h), y + f * math.sin(h) + l * math.cos(h))
             self.goal, self.arrived_at, self.pending_px = ("move", xy), None, None
             return
-        if self.goal and self.goal[0] == "move":
-            return                       # busy with the human's own motion or map click: do not override it
+        if self.goal and self.goal[0] in ("move", "click"):
+            return                       # busy with a motion or the human's map click: do not override it
         t = d.get("target")
         if isinstance(t, list) and len(t) == 2 and all(isinstance(v, (int, float)) for v in t)                 and not (abs(t[0] - 500) <= 60 and abs(t[1] - 480) <= 80):   # the model's "straight ahead" default
             u, v = min(319, max(0, t[0] * 319 / 1000)), min(239, max(0, t[1] * 239 / 1000))
@@ -239,7 +247,7 @@ class SimpleVLM(BaseAgent):
             last = last.get("text", "") if isinstance(last, dict) else str(last)
             m = re.match(r"Drive to the map point \[(-?[\d.]+), (-?[\d.]+)\]", last)
             if m:                        # a map click: the human's own command, no need to ask the model
-                self.goal, self.heard, self.explore, out.cancel = ("move", (float(m[1]), float(m[2]))), False, False, False
+                self.goal, self.heard, self.explore, out.cancel = ("click", (float(m[1]), float(m[2]))), False, False, False
                 self.handled_n = len(self.human)
             elif last.startswith("Stop (map right click)"):
                 self.heard, self.explore, self.handled_n = False, False, len(self.human)
@@ -278,13 +286,13 @@ class SimpleVLM(BaseAgent):
             if math.dist((x, y), self.goal[1]) <= NEAR or state in ("reached", "blocked", "stuck"):
                 self.goal, self.arrived_at = None, obs.time + 0.5
                 out.cancel = True        # stop and take a confirming photo
-        elif self.goal and self.goal[0] == "move":
+        elif self.goal and self.goal[0] in ("move", "click"):
             near = math.dist((x, y), self.goal[1])
             if near <= 0.2 or (state == "reached" and near <= 0.6) or state in ("blocked", "stuck"):
+                if self.goal[0] == "click":
+                    self.stopped = True  # the human's map click is done: wait for their next command
                 self.goal, self.arrived_at = None, None
-                out.cancel = True        # done the motion: stop
-                if (obs.task or "").startswith("Sandbox:"):
-                    self.stopped = True  # the human's command is done: wait for the next one
+                out.cancel = True        # done the motion: stop (a model's move goes on with the task)
         elif self.goal and self.goal[0] == "wp":
             i = self.goal[1]
             if state in ("blocked", "stuck"):
@@ -298,13 +306,14 @@ class SimpleVLM(BaseAgent):
             i = self.next_waypoint(obs)
             self.goal = ("wp", i) if i is not None else None
         if self.goal and not out.cancel:
-            out.go_to = list(self.goal[1] if self.goal[0] in ("target", "move") else self.waypoints[self.goal[1]])
+            out.go_to = list(self.goal[1] if self.goal[0] in ("target", "move", "click") else self.waypoints[self.goal[1]])
         # look
-        if not self.thinking and self.pending_px is None and self.reply is None:
+        if not self.thinking and self.pending_px is None and self.reply is None and not self.stopped:
             if obs.rgb is not None and self.photo_t == -1:
                 self.photo_t, self.thinking, self.asked_n = obs.time, True, len(self.human)
                 status = ("has just reached the point you showed; is the task complete now?" if self.arrived_at is not None
-                          else "driving to the point the human asked for" if self.goal and self.goal[0] == "move"
+                          else "driving to the point the human clicked on the map" if self.goal and self.goal[0] == "click"
+                          else "doing the move you asked for" if self.goal and self.goal[0] == "move"
                           else "driving to the point you showed" if self.goal and self.goal[0] == "target"
                           else "exploring" if self.goal else "standing still")
                 threading.Thread(target=self.ask, args=(obs, status), daemon=True).start()

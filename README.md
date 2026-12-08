@@ -4,11 +4,41 @@ A testbed for robot "brains" (LLM/VLM agents, classic algorithms) running on the
 
 ![Sandbox page: robot camera, occupancy map and 3D view of an HSSD house](docs/screenshot.jpg)
 
-## Quick start (Windows)
+## Getting started (Windows)
 
-**Double-click `start.bat`.** http://localhost:8080 opens in the browser, with everything in one place:
+You need:
 
-- a single mode, **Sandbox**: pick a map (office, Replica and ReplicaCAD apartments) and an agent, chat with the robot, click on the map: left click sends the robot there, right click stops it, arrow keys drive manually. There are no more tasks, tests or scores (the old version is in `archive/`);
+- **Python 3.10, 3.11 or 3.12** from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH" in the installer);
+- **Google Chrome or Microsoft Edge** (Edge comes with Windows): the robot cameras are rendered in it, headless;
+- optionally an **[OpenRouter](https://openrouter.ai/) API key** for the LLM agents. Without it the map clicks and
+  the `map_explorer` agent still work.
+
+No Docker, conda, GPU or internet connection needed (apart from the LLM calls).
+
+1. Clone or download the repository:
+   ```powershell
+   git clone https://github.com/TMaksutov/RoverArena.git
+   ```
+2. **Double-click `setup.bat`** (once). It creates `.venv`, installs `requirements.txt` (numpy, pillow,
+   websockets, playwright; a few dozen MB) and creates `.env` from `.env.example`.
+3. Put your key in `.env`: `OPENROUTER_API_KEY=sk-or-...`.
+4. **Double-click `start.bat`.** http://localhost:8080 opens in the browser.
+
+Manual setup instead of `setup.bat` (also the way on Linux/macOS, where `start.bat` is
+`.venv/bin/python -m arena.webui`; only Windows is tested):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy .env.example .env
+.venv\Scripts\python -m arena.webui
+```
+
+## The sandbox page
+
+Everything is in one place:
+
+- a single mode, **Sandbox**: pick a map (office, Replica and ReplicaCAD apartments, HSSD houses) and an agent, chat with the robot, click on the map: left click sends the robot there, right click stops it, arrow keys drive manually;
 - the robot camera as live video; the agent gets its own snapshots separately via `look`. The camera and the free 3D view are drawn by the browser itself with three.js (the library is in `arena/vendor/three`, no internet needed): the scene loads once, after that only poses are sent. Controls: WASD, Q/E rotate, R/F tilt, wheel or Z/X zoom, mouse pans and rotates, 0 for the overview, 1 to jump to the robot. Plus an occupancy map (as in ROS 2) with the robot, its trail, the `go_to` target, rooms and objects;
 - log: model notes, agent tool calls (`look`, `go_to`, `pixel_to_map`, `cancel`, `finish`) with results, and arena messages;
 - chat with the robot and recordings of past runs.
@@ -18,9 +48,8 @@ All on one page. Tool calls are also written to `<run>\participant\tools.jsonl`.
 From the command line (for scripts and servers; no windows, you can watch the run on the `start.bat` page):
 
 ```powershell
-$env:PATH = "$PWD\.venv\Library\bin;$env:PATH"   # conda DLLs (start.bat does this for you)
-.venv\python.exe run_arena.py --agent agents\simple_vlm\agent.py   # sandbox in the office, chat via --chat-file
-.venv\python.exe run_arena.py --map assets\scans\replica_apartment_1\map.json --text "drive to the kitchen"
+.venv\Scripts\python.exe run_arena.py --agent agents\simple_vlm\agent.py   # sandbox in the office, chat via --chat-file
+.venv\Scripts\python.exe run_arena.py --map assets\scans\replica_apartment_1\map.json --text "drive to the kitchen"
 ```
 
 ### How the world works
@@ -44,26 +73,11 @@ enables a periodic camera.
 `mode`: `"realtime"` (the brain must answer within `step_budget` = 0.2 s, otherwise `on_timeout`: `"repeat"` repeats the last command, `"stop"` stops) or `"lockstep"` (the simulation waits for the brain up to `action_timeout`).
 
 
-## Environment
+## Environment notes
 
-Recommended on Windows (this is the layout `start.bat` expects): download
-[micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html) as `tools\micromamba.exe`, then:
-
-```powershell
-$env:MAMBA_ROOT_PREFIX="$HOME\.mamba"; .\tools\micromamba.exe create -y -p "$PWD\.venv" -f environment.yml
-```
-
-Or with plain pip (then `start.bat` won't find Python: run `.venv\Scripts\python.exe -m arena.webui` instead, and use `.venv\Scripts\python.exe` in place of `.venv\python.exe` below):
-
-```powershell
-python -m venv .venv; .venv\Scripts\pip install -r requirements.txt
-```
-
-Cameras need Chrome or Edge installed (Playwright drives it headless).
-
-For the LLM agents, copy `.env.example` to `.env` and put your OpenRouter key in it.
-
-A participant who runs only their brain remotely (no simulator) needs just `requirements-client.txt`.
+- A participant who runs only their brain remotely (no simulator) needs just `requirements-client.txt`.
+- `environment.yml` is an alternative conda-forge environment (`micromamba create -p .venv -f environment.yml`);
+  `start.bat` handles both layouts.
 
 ## Architecture
 

@@ -606,7 +606,7 @@ function drawRobotCam() {
   const c = sdata && sdata.cam, id = sdata && sdata.robot;
   const p = poses && id !== null && id !== undefined ? poses[String(id)] : null;
   if (!c || !p) return;
-  const cr = document.getElementById("camres"), rt = `LLM image ${c.w}×${c.h}`;
+  const cr = document.getElementById("camres"), rt = `Camera view ${c.w}×${c.h}`;
   if (cr.textContent !== rt) { cr.textContent = rt; cr.hidden = false; }
   const q = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
   const eye = new THREE.Vector3(...c.offset).applyQuaternion(q).add(new THREE.Vector3(p[0], p[1], p[2]));

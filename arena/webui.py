@@ -225,28 +225,36 @@ class Run:
                         if not self.trail or abs(self.trail[-1][0] - p[0]) + abs(self.trail[-1][1] - p[1]) > 0.1:
                             self.trail.append([round(p[0], 2), round(p[1], 2)])
 
+    def _run_files(self, rd):
+        """The run's map (map.png + map.yaml) and 3D scene: read once per run, once they exist."""
+        c = getattr(self, "_files_cache", None)
+        if c and c[0] == rd and c[1] is not None and c[2] is not None:
+            return c[1], c[2]
+        map_info = scene3d = None
+        if rd:
+            mp = os.path.join(rd, "map")
+            if os.path.isfile(os.path.join(mp, "map.png")):
+                meta = {}
+                try:
+                    for ln in open(os.path.join(mp, "map.yaml"), encoding="utf-8"):
+                        k, _, v = ln.partition(":")
+                        meta[k.strip()] = v.strip()
+                    map_info = {"url": os.path.relpath(os.path.join(mp, "map.png"), OUT).replace(os.sep, "/"),
+                                "res": float(meta["resolution"]),
+                                "origin": json.loads(meta["origin"])[:2],
+                                "w": int(meta["width"]), "h": int(meta["height"])}
+                except (OSError, KeyError, ValueError):
+                    map_info = None
+            if os.path.isfile(os.path.join(rd, "scene3d.json")):
+                scene3d = "/out/" + os.path.relpath(os.path.join(rd, "scene3d.json"), OUT).replace(os.sep, "/")
+        self._files_cache = (rd, map_info, scene3d)
+        return map_info, scene3d
+
     def state(self, since):
         with self.lock:
             self._poll_files()
             rd = self.run_dir
-            map_info = None
-            if rd:
-                mp = os.path.join(rd, "map")
-                if os.path.isfile(os.path.join(mp, "map.png")):
-                    meta = {}
-                    try:
-                        for ln in open(os.path.join(mp, "map.yaml"), encoding="utf-8"):
-                            k, _, v = ln.partition(":")
-                            meta[k.strip()] = v.strip()
-                        map_info = {"url": os.path.relpath(os.path.join(mp, "map.png"), OUT).replace(os.sep, "/"),
-                                    "res": float(meta["resolution"]),
-                                    "origin": json.loads(meta["origin"])[:2],
-                                    "w": int(meta["width"]), "h": int(meta["height"])}
-                    except (OSError, KeyError, ValueError):
-                        map_info = None
-            scene3d = None
-            if rd and os.path.isfile(os.path.join(rd, "scene3d.json")):
-                scene3d = "/out/" + os.path.relpath(os.path.join(rd, "scene3d.json"), OUT).replace(os.sep, "/")
+            map_info, scene3d = self._run_files(rd)
             return {"running": self.running(), "label": self.label, "mode": self.mode, "scene3d": scene3d,
                     "events": self.events[since:], "next": len(self.events),
                     "pose": self.pose, "t": self.t, "nav": self.nav, "bumps": self.bumps,

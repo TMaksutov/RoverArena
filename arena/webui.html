@@ -476,6 +476,15 @@ box3.addEventListener("wheel", e => {
   e.preventDefault();
   cam3.goal = clamp(cam3.goal * (e.deltaY > 0 ? 1.265 : 1 / 1.265), 0.3, 60);   // half the step of the old 1.6
 }, {passive: false});
+const kp3 = [...document.querySelectorAll("#keypad3 b")], kp3Space = document.querySelector("#keypad3 .space");
+let kp3Was = "";
+function keypad3Show() {                            // the key pad: only touch the DOM when a key or the lock changes
+  const st = kp3.map(b => keys3[b.dataset.k] ? 1 : 0).join("") + (window.follow3 ? 1 : 0);
+  if (st === kp3Was) return;
+  kp3Was = st;
+  kp3.forEach(b => b.classList.toggle("on", !!keys3[b.dataset.k]));
+  kp3Space.classList.toggle("lock", !!window.follow3);
+}
 function tick3(now) {
   const dt = Math.min((now - last3) / 1000, 0.1);
   last3 = now;
@@ -484,10 +493,10 @@ function tick3(now) {
     if (!cam3) { cam3 = homeCam(); wantChase = true; }        // new run: chase view once the rover's pose arrives
   }
   if (wantChase && last && last.pose && last.gt) { startChase(); wantChase = false; }
-  const cv3 = box3.querySelector("canvas"); if (cv3) cv3.style.visibility = wantChase ? "hidden" : "";   // no overview flash before the start view
+  const cv3 = box3.querySelector("canvas"), vis = wantChase ? "hidden" : "";   // no overview flash before the start view
+  if (cv3 && cv3.style.visibility !== vis) cv3.style.visibility = vis;
   if (cam3 && last && now - saved3 > 500) { saved3 = now; localStorage.setItem("cam3", JSON.stringify({label: last.label, cam: cam3})); }
-  document.querySelectorAll("#keypad3 b").forEach(b => b.classList.toggle("on", !!keys3[b.dataset.k]));
-  document.querySelector("#keypad3 .space").classList.toggle("lock", !!window.follow3);
+  keypad3Show();
   if (cam3) {
     const d = k => keys3[k] ? 1 : 0, fast = keys3.shift ? 2.5 : 1;
     const yr = cam3.yaw * Math.PI / 180, up = [-Math.sin(yr), Math.cos(yr)], right = [up[1], -up[0]];
@@ -531,7 +540,7 @@ init();
 // The camera view uses the same scene code and camera as the brain's photos (arena/web/render.html).
 // z is up, metres.
 import * as THREE from "three";
-import { loadScene, place, placeMover, softLight, aimKey } from "/web/scene_loader.js?v=20";   // shared with the robot-camera renderer
+import { loadScene, placeMover, softLight, aimKey } from "/web/scene_loader.js?v=20";   // shared with the robot-camera renderer
 import { CamFilter } from "/web/camfilter.js?v=6";
 
 const box = document.getElementById("v3dbox"), msg = document.getElementById("v3dmsg");
@@ -543,9 +552,9 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
 let keyL = null;
 const camera = new THREE.PerspectiveCamera(60, 2, 0.05, 300);
 camera.up.set(0, 0, 1);
-let scene = null, sceneUrl = null, movers = {}, poses = null, sdata = null;
+let scene = null, sceneUrl = null, movers = {}, poses = null, sdata = null, rid = null;   // rid: the rover's mover id
 window.dbgScene = () => scene;
-const camBox = document.getElementById("cambox"), camMsg = document.getElementById("cammsg");
+const camBox = document.getElementById("cambox"), camMsg = document.getElementById("cammsg"), camRes = document.getElementById("camres");
 const camR = new THREE.WebGLRenderer({antialias: true});
 camBox.appendChild(camR.domElement);
 const camF = new CamFilter(camR);
@@ -562,6 +571,7 @@ async function load(url) {
   const r = await loadScene(url);
   if (url !== sceneUrl) return;                 // another run started meanwhile
   scene = r.scene; movers = r.movers; sdata = r.data;
+  rid = Object.keys(movers).find(id => movers[id].userData.wheels) || null;
   keyL = softLight(scene);
   msg.style.display = "none";
   const c = sdata.cam;
@@ -573,10 +583,11 @@ async function load(url) {
 }
 
 // camera shake: a spring on pitch/roll driven by the rover's acceleration and turning, plus faint floor buzz
+const eul = new THREE.Euler(), q0 = new THREE.Quaternion(), v0 = new THREE.Vector3(), v1 = new THREE.Vector3();   // per-frame scratch
 const shake = {t: 0, tp: 0, acc: 0, hit: 0, x: 0, y: 0, yaw: 0, v: 0, w: 0, pitch: 0, dpitch: 0, roll: 0, droll: 0};
 function camShake(p, q) {
   const now = performance.now() / 1000, dt = Math.min(0.1, now - shake.t);
-  const yaw = new THREE.Euler().setFromQuaternion(q, "ZYX").z;
+  const yaw = eul.setFromQuaternion(q, "ZYX").z;
   if (!shake.t || dt <= 0) { Object.assign(shake, {t: now, tp: now, x: p[0], y: p[1], yaw}); return [0, 0]; }
   shake.t = now;
   const moved = p[0] !== shake.x || p[1] !== shake.y || yaw !== shake.yaw;
@@ -606,18 +617,17 @@ function drawRobotCam() {
   const c = sdata && sdata.cam, id = sdata && sdata.robot;
   const p = poses && id !== null && id !== undefined ? poses[String(id)] : null;
   if (!c || !p) return;
-  const cr = document.getElementById("camres"), rt = `Camera view ${c.w}×${c.h}`;
-  if (cr.textContent !== rt) { cr.textContent = rt; cr.hidden = false; }
-  const q = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
-  const eye = new THREE.Vector3(...c.offset).applyQuaternion(q).add(new THREE.Vector3(p[0], p[1], p[2]));
+  const rt = `Camera view ${c.w}×${c.h}`;
+  if (camRes.textContent !== rt) { camRes.textContent = rt; camRes.hidden = false; }
+  const q = q0.set(p[3], p[4], p[5], p[6]);
+  const eye = v0.fromArray(c.offset).applyQuaternion(q).add(v1.set(p[0], p[1], p[2]));
   const pr = c.pitch_deg * Math.PI / 180;
-  const fwd = new THREE.Vector3(Math.cos(pr), 0, Math.sin(pr)).applyQuaternion(q);
   robotCam.position.copy(eye);
-  robotCam.lookAt(eye.clone().add(fwd));
+  robotCam.lookAt(v1.set(Math.cos(pr), 0, Math.sin(pr)).applyQuaternion(q).add(eye));
   const [sp, sr] = camShake(p, q);
   robotCam.rotateX(sp * 0.6); robotCam.rotateZ(sr * 0.6);   // the camera shakes a bit less than the body
   camF.render(scene, robotCam);
-  camMsg.style.display = "none";
+  if (camMsg.style.display !== "none") camMsg.style.display = "none";
 }
 
 const ev = new EventSource("/live/poses");
@@ -665,7 +675,7 @@ window.view3d = {
   frame(cam, st) {
     const url = st && st.scene3d;
     if (url !== sceneUrl) {
-      sceneUrl = url; scene = null; movers = {}; sdata = null;   // keep poses: the stream sends them once, before the scene loads
+      sceneUrl = url; scene = null; movers = {}; sdata = null; rid = null;   // keep poses: the stream sends them once, before the scene loads
       camMsg.style.display = "flex";
       if (url) load(url).catch(e => { msg.textContent = "3D view failed: " + e; });
       else { msg.textContent = "3D view appears after Start"; msg.style.display = "flex"; }
@@ -676,10 +686,9 @@ window.view3d = {
       if (g) placeMover(g, v);
     }
     drawRobotCam();
-    const rv = sdata && movers[String(sdata.robot)];
+    const rv = movers[String(sdata.robot)];
     if (rv && shake.out) { rv.rotateY(-shake.out[0]); rv.rotateX(-shake.out[1]); }   // the body rocks on its suspension like the camera
     if (!cam) return;
-    const rid = Object.keys(movers).find(id => movers[id].userData.wheels);
     if (window.follow3 && rid) {                      // "Center on rover": target follows the rover
       const g = movers[rid];
       cam.target = [g.position.x, g.position.y]; avoidOcclusion(cam, g);
@@ -698,7 +707,7 @@ window.view3d = {
     // orbit camera (z up): yaw 0 looks along +y
     const yr = cam.yaw * Math.PI / 180, pr = cam.pitch * Math.PI / 180;
     const fx = -Math.sin(yr) * Math.cos(pr), fy = Math.cos(yr) * Math.cos(pr), fz = Math.sin(pr);
-    const t = new THREE.Vector3(cam.target[0], cam.target[1], 0);
+    const t = v0.set(cam.target[0], cam.target[1], 0);
     camera.position.set(t.x - fx * cam.dist, t.y - fy * cam.dist, t.z - fz * cam.dist);
     camera.lookAt(t);
     aimKey(keyL, t.x, t.y);

@@ -250,7 +250,7 @@ class Run:
         self._files_cache = (rd, map_info, scene3d)
         return map_info, scene3d
 
-    def state(self, since):
+    def state(self, since, tsince=0):
         with self.lock:
             self._poll_files()
             rd = self.run_dir
@@ -258,7 +258,8 @@ class Run:
             return {"running": self.running(), "label": self.label, "mode": self.mode, "scene3d": scene3d,
                     "events": self.events[since:], "next": len(self.events),
                     "pose": self.pose, "t": self.t, "nav": self.nav, "bumps": self.bumps,
-                    "trail": self.trail[-1500:], "target": self.target, "path": self.path, "gt": self.gt,
+                    "trail": self.trail[max(tsince, len(self.trail) - 1500):], "trail_next": len(self.trail),
+                    "trail_id": id(self.trail), "target": self.target, "path": self.path, "gt": self.gt,
                     "map": map_info, "map_path": getattr(self, "map_path", ""), "agent": getattr(self, "agent", "")}
 
 
@@ -353,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, "not found", "text/plain")
             return self._file(path)
         if u.path == "/api/state":
-            return self._send(200, RUN.state(int(q.get("since", ["0"])[0])))
+            return self._send(200, RUN.state(int(q.get("since", ["0"])[0]), int(q.get("tsince", ["0"])[0])))
         if u.path.startswith("/out/"):               # files of output/ only
             rel = urllib.parse.unquote(u.path[5:])
             path = os.path.realpath(os.path.join(OUT, rel))

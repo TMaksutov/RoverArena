@@ -135,6 +135,7 @@
 </main>
 <script>
 const $ = s => document.querySelector(s);
+let trail = [], trailId = null, trailNext = 0;               // the rover's trail: the server sends only the new points
 let mode = "sandbox", since = 0, cfg = null, mapImg = null, mapUrl = null, last = null, lastLabel = null;
 const show = {robot: true, tool: true, sys: false, you: true, result: true};
 
@@ -300,7 +301,15 @@ function addLog(ev) {
 
 async function poll() {
   try {
-    const s = await api("/api/state?since=" + since);
+    const s = await api("/api/state?since=" + since + "&tsince=" + trailNext);
+    if (s.trail_next === undefined) trail = s.trail || [];          // a server from before this change sends it whole
+    else if (s.trail_id !== trailId || s.trail_next < trailNext) {                // another run: drop the old trail, the next poll fetches the new one whole
+      trail = []; trailId = s.trail_id; trailNext = 0;
+    } else {
+      trail.push(...s.trail); trailNext = s.trail_next;
+      if (trail.length > 1500) trail.splice(0, trail.length - 1500);
+    }
+    s.trail = trail;
     if (s.next < since) { since = 0; $("#log").innerHTML = ""; }
     s.events.forEach(addLog);
     since = s.next;

@@ -154,7 +154,7 @@ async function init() {
   $("#mapsel").innerHTML = (cfg.maps || []).map(m => `<option value="${esc(m.path)}">${esc(m.name)}</option>`).join("");
   $("#agent").innerHTML = cfg.agents.map(a => `<option ${a.includes("simple_vlm") ? "selected" : ""}>${esc(a)}</option>`).join("");
   const maps = [...$("#mapsel").options].map(o => o.value), saved = localStorage.getItem("sbmap");
-  $("#mapsel").value = maps.includes(saved) ? saved : (maps.find(p => /office_training/.test(p)) || maps[0] || "");
+  $("#mapsel").value = maps.includes(saved) ? saved : (maps.find(p => /hssd_house_long/.test(p)) || maps[0] || "");
   const agents = [...$("#agent").options].map(o => o.value), sa = localStorage.getItem("sbagent");
   if (agents.includes(sa)) $("#agent").value = sa;
   const st = await api("/api/state?since=0");

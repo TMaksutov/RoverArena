@@ -683,6 +683,9 @@ window.view3d = {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     }
+    // centred on the rover: shift the picture up so the rover sits halfway between the centre and the bottom edge
+    const oy = window.follow3 ? -Math.round(h / 4) : 0;
+    if (!camera.view || camera.view.offsetY !== oy || camera.view.fullWidth !== w || camera.view.fullHeight !== h) camera.setViewOffset(w, h, 0, oy, w, h);
     // orbit camera (z up): yaw 0 looks along +y
     const yr = cam.yaw * Math.PI / 180, pr = cam.pitch * Math.PI / 180;
     const fx = -Math.sin(yr) * Math.cos(pr), fy = Math.cos(yr) * Math.cos(pr), fz = Math.sin(pr);

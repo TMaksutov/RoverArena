@@ -48,14 +48,14 @@
   .card.wide { grid-column:1; grid-row:1; aspect-ratio:16/9; height:100%; max-width:100%; }   /* camera: 16:9, width follows the row height */
   .cap > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* the agent's latest thought over the rover, the active task, the photo it was given */
-  .bubble { position:absolute; z-index:4; width:340px; display:flex; flex-direction:column; align-items:center; gap:6px;
-            transform:translate(-50%, calc(-100% - 4px)); pointer-events:none; opacity:0; transition:opacity .6s; }
+  .bubble { position:absolute; z-index:4; width:340px; display:flex; flex-direction:column; align-items:flex-start; gap:6px;
+            transform:translate(14px, calc(-100% - 22px)); pointer-events:none; opacity:0; transition:opacity .6s; }
   .bubble.on { opacity:.9; }
   .bubble i { position:relative; font-style:normal; max-width:340px; padding:8px 12px; border-radius:12px; background:#fff; color:#111;
               font-size:15px; line-height:1.35; box-shadow:0 2px 10px rgba(0,0,0,.35); animation:bub-in .35s ease-out; transition:opacity 2.5s, transform 2.5s; }
   .bubble i.old { opacity:.6; transform:scale(.92); }
   .bubble i.gone { opacity:0; transform:scale(.85) translateY(-8px); }
-  .bubble i:last-child::after { content:""; position:absolute; left:50%; bottom:-7px; margin-left:-7px; border:7px solid transparent; border-bottom:0; border-top-color:#fff; }
+  .bubble i:last-child::after { content:""; position:absolute; left:10px; bottom:-14px; border:0 solid transparent; border-width:16px 14px 0 0; border-top-color:#fff; }
   @keyframes bub-in { from { opacity:0; transform:translateY(8px) scale(.95); } }
   .task3 { position:absolute; top:6px; left:6px; z-index:5; max-width:45%; padding:6px 10px; border-radius:8px; background:rgba(0,0,0,.6);
            border-left:3px solid #ffb040; color:#eee; font-size:12px; pointer-events:none; opacity:0; transform:translateY(-6px); transition:opacity .4s, transform .4s; }
@@ -766,7 +766,7 @@ function placeBubble(th, w, h) {                  // the agent's latest note, fl
   if (show) {
     const p = v1.set(g.position.x, g.position.y, g.position.z + 0.17).project(camera);
     const bw = bubble.offsetWidth, bh = bubble.offsetHeight;   // above the rover, but kept inside the view when zoomed in
-    const x = clamp3((p.x + 1) / 2 * w, bw / 2 + 8, w - bw / 2 - 8), y = clamp3((1 - p.y) / 2 * h, bh + 50, h - 8);
+    const x = clamp3((p.x + 1) / 2 * w, 8, w - bw - 22), y = clamp3((1 - p.y) / 2 * h, bh + 50, h - 8);
     bubble.style.left = x + "px"; bubble.style.top = y + "px";
     bubble.classList.toggle("on", p.z < 1);       // behind the camera: hidden
   } else if (bubble.classList.contains("on")) bubble.classList.remove("on");

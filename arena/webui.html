@@ -50,24 +50,30 @@
   /* the agent's latest thought over the rover, the active task, the photo it was given */
   .bubble { position:absolute; z-index:4; width:340px; display:flex; flex-direction:column; align-items:center; gap:6px;
             transform:translate(-50%, calc(-100% - 4px)); pointer-events:none; opacity:0; transition:opacity .6s; }
-  .bubble.on { opacity:1; }
-  .bubble i { position:relative; font-style:normal; max-width:340px; padding:8px 12px; border-radius:12px; background:rgba(255,255,255,.92); color:#111;
+  .bubble.on { opacity:.9; }
+  .bubble i { position:relative; font-style:normal; max-width:340px; padding:8px 12px; border-radius:12px; background:#fff; color:#111;
               font-size:15px; line-height:1.35; box-shadow:0 2px 10px rgba(0,0,0,.35); animation:bub-in .35s ease-out; transition:opacity 2.5s, transform 2.5s; }
   .bubble i.old { opacity:.6; transform:scale(.92); }
   .bubble i.gone { opacity:0; transform:scale(.85) translateY(-8px); }
-  .bubble i:last-child::after { content:""; position:absolute; left:50%; bottom:-7px; margin-left:-7px; border:7px solid transparent; border-bottom:0; border-top-color:rgba(255,255,255,.92); }
+  .bubble i:last-child::after { content:""; position:absolute; left:50%; bottom:-7px; margin-left:-7px; border:7px solid transparent; border-bottom:0; border-top-color:#fff; }
   @keyframes bub-in { from { opacity:0; transform:translateY(8px) scale(.95); } }
   .task3 { position:absolute; top:6px; left:6px; z-index:5; max-width:45%; padding:6px 10px; border-radius:8px; background:rgba(0,0,0,.6);
            border-left:3px solid #ffb040; color:#eee; font-size:12px; pointer-events:none; opacity:0; transform:translateY(-6px); transition:opacity .4s, transform .4s; }
   .task3.on { opacity:1; transform:none; }
   .task3 b { color:#ffb040; font-weight:600; margin-right:6px; }
-  .photo { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; background:#000; border-radius:4px;
-           overflow:hidden; pointer-events:none; opacity:0; transform:scale(.92); transition:opacity .35s, transform .35s; }
-  .photo.on { opacity:1; transform:none; }
-  .photo.flash { animation:shutter .45s ease-out; }
-  @keyframes shutter { 0% { box-shadow:0 0 0 0 #fff; filter:brightness(2.5); } 100% { box-shadow:0 0 0 0 transparent; filter:none; } }
-  .photo img { display:block; flex:1; min-height:0; width:100%; object-fit:cover; }
-  .photo div { position:absolute; left:0; right:0; bottom:0; padding:28px 14px 12px; font-size:16px; color:#fff; line-height:1.4; text-shadow:0 1px 3px #000; background:linear-gradient(transparent, rgba(0,0,0,.85)); }
+  .photo { position:absolute; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; padding:14px;
+           background:rgba(0,0,0,.55); border-radius:4px; pointer-events:none; opacity:0; transition:opacity .35s; }
+  .photo.on { opacity:1; }
+  .photo .frame { position:relative; display:flex; flex-direction:column; width:100%; max-height:100%; padding:10px 10px 0; background:#f4f1ea;
+                  border-radius:3px; box-shadow:0 8px 30px rgba(0,0,0,.7); transform:rotate(-2deg) scale(.85); transition:transform .45s cubic-bezier(.2,1.4,.4,1); }
+  .photo.on .frame { transform:rotate(-1.2deg); }
+  .photo.flash .frame { animation:shutter .45s ease-out; }
+  @keyframes shutter { 0% { filter:brightness(2.5); } 100% { filter:none; } }
+  .photo img { display:none; }
+  .photo canvas { display:block; width:100%; height:auto; min-height:0; object-fit:contain; background:#000; }
+  .photo .cap { position:absolute; left:10px; right:10px; bottom:30px; padding:26px 12px 10px; font-size:16px; color:#fff; line-height:1.4;
+                text-shadow:0 1px 3px #000; background:linear-gradient(transparent, rgba(0,0,0,.85)); }
+  .photo .frame::after { content:""; flex:none; height:30px; }
   .keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
   .keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
   #keypad3 { grid-template-columns:repeat(3,26px) auto; }
@@ -145,7 +151,7 @@
     </div>
     <div class="split" id="hsplit"></div>
     <div class="card" style="grid-row:1; grid-column:3">
-      <div class="pic" id="mapbox"><div id="photo" class="photo"><img alt=""><div></div></div><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
+      <div class="pic" id="mapbox"><div id="photo" class="photo"><img alt=""><div class="frame"><canvas></canvas><div class="cap"></div></div></div><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
     </div>
     <div class="split" id="vsplit"></div>
     <div class="card" style="grid-row:3; grid-column:1 / 4">
@@ -327,7 +333,10 @@ function showPhoto(p) {                            // the photo the agent was gi
   if (first) return;                                 // not on page load: only new ones
   const el = $("#photo"), img = el.querySelector("img");
   img.onload = () => {
-    el.querySelector("div").textContent = "📷 " + p.note;
+    const cv = el.querySelector("canvas");
+    try { if (window.lensPhoto) window.lensPhoto(img, cv); else throw 0; }
+    catch (e) { cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext("2d").drawImage(img, 0, 0); }       // through the same lens as the camera view
+    el.querySelector(".cap").textContent = "📷 " + p.note;
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("on", "flash");
     clearTimeout(photoTimer); photoTimer = setTimeout(() => el.classList.remove("on"), 4000);
   };
@@ -606,6 +615,27 @@ camF.set(1);                                    // preview through a wide-angle 
 camR.shadowMap.enabled = true; camR.shadowMap.type = THREE.VSMShadowMap;
 const viewF = new CamFilter(renderer);   // the 3D view: same AA, shadows and grading, no lens or shake
 viewF.set(2);
+let lens = null;                                 // snapshots on the map: drawn through the camera view's lens filter
+window.lensPhoto = (img, cv) => {
+  if (!lens) {
+    const r = new THREE.WebGLRenderer({preserveDrawingBuffer: true}), f = new CamFilter(r); f.set(1);
+    const sc = new THREE.Scene(), mat = new THREE.MeshBasicMaterial();
+    sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+    lens = {r, f, sc, mat, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2)};
+    lens.cam.position.z = 1;
+  }
+  const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+  if (lens.mat.map) lens.mat.map.dispose();
+  lens.mat.map = t; lens.mat.needsUpdate = true;
+  lens.r.setSize(img.naturalWidth, img.naturalHeight, false);
+  lens.f.fresh = true; lens.f.render(lens.sc, lens.cam);
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const x = cv.getContext("2d", {willReadFrequently: true});
+  x.drawImage(lens.r.domElement, 0, 0);
+  const d = x.getImageData(0, 0, cv.width, cv.height).data;   // the lens failed (no WebGL context): plain photo
+  let lit = 0; for (let i = 0; i < d.length; i += 4000) lit += d[i] + d[i + 1] + d[i + 2];
+  if (lit < 50) x.drawImage(img, 0, 0);
+};
 const robotCam = new THREE.PerspectiveCamera(75, 4 / 3, 0.05, 20);
 robotCam.up.set(0, 0, 1);
 

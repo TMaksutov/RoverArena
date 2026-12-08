@@ -1,4 +1,4 @@
-"""MultiBotArena: arena for testing robot brains (LLM / classic) on a shared robot body.
+"""RoverArena: arena for testing robot brains (LLM / classic) on a shared robot body.
 
 Kept import-free on purpose: brain processes import only arena.agent_api.
 """

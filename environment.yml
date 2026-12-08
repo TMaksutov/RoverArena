@@ -1,6 +1,6 @@
 # conda-forge environment (optional: requirements.txt with pip works too).
 #   micromamba create -p .venv -f environment.yml
-name: multibotarena
+name: roverarena
 channels: [conda-forge]
 dependencies:
   - python=3.12

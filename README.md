@@ -1,4 +1,4 @@
-# MultiBotArena
+# RoverArena
 
 A testbed for robot "brains" (LLM/VLM agents, classic algorithms) running on the same standard wheeled robot. Scenes are rendered with three.js; there is no physics engine.
 

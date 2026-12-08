@@ -410,7 +410,7 @@ def main():
             input("Press Enter to exit")
             return
     url = f"http://localhost:{port}"
-    print(f"MultiBotArena UI: {url}  (close this window to stop)")
+    print(f"RoverArena UI: {url}  (close this window to stop)")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:

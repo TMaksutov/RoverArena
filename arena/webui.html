@@ -49,6 +49,8 @@
   .cap > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
   .keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
+  .keypad b.space { grid-column:1 / 4; font-size:11px; }
+  .keypad b.space.lock { border-color:#ffb040; color:#ffb040; }
   .keypad b.on { background:rgba(255,170,40,.85); color:#000; border-color:#ffb040; }
   .ovl { position:absolute; top:6px; z-index:5; font-size:11px; color:var(--muted); background:rgba(0,0,0,.45); padding:1px 8px; border-radius:10px; }
   .fx { flex-shrink:0; font-size:11px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; white-space:nowrap; }
@@ -93,7 +95,7 @@
       <h3>Map</h3><p>Occupancy map (as in ROS 2): robot, trail, go_to target, objects. Left click sends the robot there along a planned path (like go_to), right click stops it. Mouse wheel zooms, left drag pans, middle click resets the zoom.</p>
       <h3>Driving by hand</h3><p>Arrow keys: up/down forward and back, left/right turn on the spot, two together drive in an arc. Let go and the agent drives again.</p>
       <h3>Robot camera</h3><p>Live view from the robot. The agent gets its own photos with look.</p>
-      <h3>3D view</h3><p>WASD move · Q/E rotate · R/F tilt · Z/X or wheel zoom · left drag pan, right drag rotate · 0 overview · 1 start view behind the rover (centered on it) · Shift faster.</p>
+      <h3>3D view</h3><p>WASD move · Q/E rotate · R/F tilt · Z/X or wheel zoom · left drag pan, right drag rotate · 0 overview · 1 start view behind the rover (centered on it) · Space lock/unlock centring on the rover · Shift faster.</p>
       <p>⌖ Center on rover keeps the rover in the middle and turns the view when a wall hides it. WASD or panning turns it off.</p>
       <h3>Layout</h3><p>Drag the borders between the map, the camera and the 3D view. Everything is kept over F5.</p>
     </div>
@@ -125,7 +127,7 @@
     </div>
     <div class="split" id="vsplit"></div>
     <div class="card" style="grid-row:3; grid-column:1 / 4">
-      <div class="pic" id="v3dbox" tabindex="0"><div class="keypad" id="keypad3" title="Move the 3D camera: W/S forward/back, A/D sideways, Q/E rotate"><b data-k="q">Q</b><b data-k="w">W</b><b data-k="e">E</b><b data-k="a">A</b><b data-k="s">S</b><b data-k="d">D</b></div><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
+      <div class="pic" id="v3dbox" tabindex="0"><div class="keypad" id="keypad3" title="Move the 3D camera: W/S forward/back, A/D sideways, Q/E rotate, Space lock/unlock centring on the rover"><b data-k="q">Q</b><b data-k="w">W</b><b data-k="e">E</b><b data-k="a">A</b><b data-k="s">S</b><b data-k="d">D</b><b data-k=" " class="space">Space ⌖</b></div><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
     </div>
   </section>
 
@@ -405,6 +407,7 @@ document.addEventListener("keydown", e => {
   keys3.shift = e.shiftKey;
   if (k.length === 1 && "wasdqerfzx".includes(k)) { keys3[k] = true; e.preventDefault(); }
   if ("wasdqerf".includes(k) && k.length === 1) { setFollow(false); }
+  if (k === " ") { e.preventDefault(); keys3[" "] = true; if (!e.repeat) setFollow(!window.follow3); }
   if (k === "0") { cam3 = homeCam(); }
   if (k === "1" && last && last.pose) startChase();
 });
@@ -483,6 +486,7 @@ function tick3(now) {
   const cv3 = box3.querySelector("canvas"); if (cv3) cv3.style.visibility = wantChase ? "hidden" : "";   // no overview flash before the start view
   if (cam3 && last && now - saved3 > 500) { saved3 = now; localStorage.setItem("cam3", JSON.stringify({label: last.label, cam: cam3})); }
   document.querySelectorAll("#keypad3 b").forEach(b => b.classList.toggle("on", !!keys3[b.dataset.k]));
+  document.querySelector("#keypad3 .space").classList.toggle("lock", !!window.follow3);
   if (cam3) {
     const d = k => keys3[k] ? 1 : 0, fast = keys3.shift ? 2.5 : 1;
     const yr = cam3.yaw * Math.PI / 180, up = [-Math.sin(yr), Math.cos(yr)], right = [up[1], -up[0]];

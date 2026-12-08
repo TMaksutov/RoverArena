@@ -1,0 +1,6 @@
+HSSD (Habitat Synthetic Scenes Dataset), scene 104862660_172226844
+Source: https://huggingface.co/datasets/hssd/hssd-hab (scenes-uncluttered/104862660_172226844.scene_instance.json)
+License: CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/) - non-commercial use only.
+Changes: stage and static objects merged into one GLB, door objects removed (windows kept), KTX2 textures converted
+to JPEG/PNG (max 512 px), meshes simplified, a few very heavy plant meshes dropped.
+Citation: Khanna et al., "Habitat Synthetic Scenes Dataset (HSSD-200)", CVPR 2024.

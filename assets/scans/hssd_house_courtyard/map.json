@@ -1,0 +1,47 @@
+{
+  "name": "hssd_house_courtyard",
+  "public": true,
+  "_comment": "HSSD scene 106366434_174226881 (one-storey house): stage + furniture merged into one GLB, doors removed (windows kept). License CC BY-NC 4.0, see LICENSE.txt.",
+  "scene": {
+    "type": "mesh",
+    "name": "hssd_house_courtyard",
+    "visual": "assets/scans/hssd_house_courtyard/hssd_house_courtyard.glb",
+    "y_up": true,
+    "position": [
+      0,
+      0,
+      -0.005
+    ],
+    "add_floor": true,
+    "floor_visible": false,
+    "bounds": [
+      -18.2,
+      -0.4,
+      0.6,
+      13.9
+    ],
+    "spawn_points": {
+      "spot_1": [
+        -8.91,
+        5.92,
+        -29
+      ],
+      "spot_2": [
+        -0.71,
+        1.22,
+        129
+      ],
+      "spot_3": [
+        -1.61,
+        11.52,
+        121
+      ],
+      "spot_4": [
+        -15.71,
+        11.12,
+        -169
+      ]
+    },
+    "collision_floor_cut": 0.06
+  }
+}

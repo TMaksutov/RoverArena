@@ -1,0 +1,12 @@
+# conda-forge environment (optional: requirements.txt with pip works too).
+#   micromamba create -p .venv -f environment.yml
+name: multibotarena
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - numpy
+  - pillow
+  - websockets
+  - pip
+  - pip:
+      - playwright      # robot cameras (uses the installed Chrome/Edge)

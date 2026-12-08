@@ -1,0 +1,4 @@
+# What a participant needs to run their brain remotely (no simulator, no GPU).
+numpy>=1.24
+pillow>=10.0
+websockets>=12

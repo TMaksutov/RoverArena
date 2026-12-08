@@ -1,0 +1,47 @@
+{
+  "name": "hssd_flat_small",
+  "public": true,
+  "_comment": "HSSD scene 104862660_172226844 (small flat): stage + furniture merged into one GLB, doors removed (windows kept). License CC BY-NC 4.0, see LICENSE.txt.",
+  "scene": {
+    "type": "mesh",
+    "name": "hssd_flat_small",
+    "visual": "assets/scans/hssd_flat_small/hssd_flat_small.glb",
+    "y_up": true,
+    "position": [
+      0,
+      0,
+      -0.01
+    ],
+    "add_floor": true,
+    "floor_visible": false,
+    "bounds": [
+      -12.0,
+      -5.0,
+      0.6,
+      6.1
+    ],
+    "spawn_points": {
+      "spot_1": [
+        -8.16,
+        0.63,
+        13
+      ],
+      "spot_2": [
+        -0.56,
+        -1.27,
+        46
+      ],
+      "spot_3": [
+        -2.76,
+        3.93,
+        -54
+      ],
+      "spot_4": [
+        -6.86,
+        4.53,
+        -82
+      ]
+    },
+    "collision_floor_cut": 0.06
+  }
+}

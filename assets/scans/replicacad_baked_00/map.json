@@ -1,0 +1,48 @@
+{
+  "name": "replicacad_baked_00",
+  "public": true,
+  "_comment": "ReplicaCAD apartment with baked global illumination. License CC BY 4.0, see assets/scans/README.md.",
+  "scene": {
+    "type": "mesh",
+    "camera_light": "flat",
+    "name": "replicacad_baked_00",
+    "visual": "assets/scans/replicacad_baked_00/Baked_sc0_staging_00.glb",
+    "y_up": true,
+    "position": [
+      0,
+      0,
+      -0.016
+    ],
+    "add_floor": true,
+    "floor_visible": false,
+    "bounds": [
+      -2.7,
+      -8.2,
+      4.6,
+      4.8
+    ],
+    "spawn_points": {
+      "spot_1": [
+        1.85,
+        -3.65,
+        112
+      ],
+      "spot_2": [
+        -0.65,
+        -0.4,
+        -34
+      ],
+      "spot_3": [
+        0.6,
+        1.85,
+        -83
+      ],
+      "spot_4": [
+        -1.65,
+        2.1,
+        -54
+      ]
+    },
+    "collision_floor_cut": 0.06
+  }
+}

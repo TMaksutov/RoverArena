@@ -1,0 +1,11 @@
+.venv/
+.mamba/
+tools/
+output/
+assets/textures/generated/
+__pycache__/
+*.pyc
+.env
+remote_agent_data/
+archive/
+*.log

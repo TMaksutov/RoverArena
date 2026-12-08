@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>arena robot-camera renderer</title>
+<script type="importmap">
+{"imports": {"three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three/"}}
+</script>
+</head><body>
+<script type="module">
+// Robot-camera renderer for look(): runs in a headless Chromium (GPU, or SwiftShader/llvmpipe on
+// CPU) driven from Python. Renders RGB + metric depth for a batch of camera poses.
+import * as THREE from "three";
+import { loadScene, place, softLight, aimKey } from "/web/scene_loader.js";
+
+const R = {scene: null, movers: {}, renderer: null, cam: null, color: null, depth: null, depthMat: null};
+
+function setup(o) {                       // o: {w, h, fov, near, far}
+  const canvas = document.createElement("canvas");
+  canvas.width = o.w; canvas.height = o.h;
+  R.renderer = new THREE.WebGLRenderer({canvas, antialias: false, powerPreference: "high-performance"});
+  R.renderer.setSize(o.w, o.h, false);
+  R.soft = o.soft !== false;                     // soft shadows like the UI views (o.soft = false: the old flat light)
+  if (R.soft) { R.renderer.shadowMap.enabled = true; R.renderer.shadowMap.type = THREE.VSMShadowMap; }
+  R.cam = new THREE.PerspectiveCamera(o.fov, o.w / o.h, o.near, o.far);
+  R.cam.up.set(0, 0, 1);
+  R.color = new THREE.WebGLRenderTarget(o.w, o.h);
+  R.color.texture.colorSpace = THREE.SRGBColorSpace;
+  R.depth = new THREE.WebGLRenderTarget(o.w, o.h, {type: THREE.FloatType, format: THREE.RGBAFormat});
+  R.depthMat = new THREE.ShaderMaterial({        // metric depth along the view axis
+    vertexShader: "varying float vz; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vz = -mv.z; gl_Position = projectionMatrix * mv; }",
+    fragmentShader: "varying float vz; void main(){ gl_FragColor = vec4(vz, 0.0, 0.0, 1.0); }",
+    side: THREE.DoubleSide});
+  R.o = o;
+  R.rgba = new Uint8Array(o.w * o.h * 4);
+  R.zf = new Float32Array(o.w * o.h * 4);
+  const gl = R.renderer.getContext(), dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  return {gl: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)};
+}
+
+// pose: {eye:[x,y,z], target:[x,y,z]} (computed in Python, WheeledRobot.camera_eye_target)
+function renderOne(pose, wantDepth) {
+  R.cam.position.set(...pose.eye);
+  if (pose.up) R.cam.up.set(...pose.up);
+  R.cam.lookAt(...pose.target);
+  aimKey(R.key, pose.eye[0], pose.eye[1]);
+  const r = R.renderer, o = R.o;
+  r.setRenderTarget(R.color);
+  r.render(R.scene, R.cam);
+  r.readRenderTargetPixels(R.color, 0, 0, o.w, o.h, R.rgba);
+  let depth = null;
+  if (wantDepth) {
+    R.scene.overrideMaterial = R.depthMat;
+    const bg = R.scene.background;
+    R.scene.background = new THREE.Color(o.far, 0, 0);   // nothing hit: far
+    r.setRenderTarget(R.depth);
+    r.render(R.scene, R.cam);
+    R.scene.overrideMaterial = null; R.scene.background = bg;
+    r.readRenderTargetPixels(R.depth, 0, 0, o.w, o.h, R.zf);
+    depth = new Uint16Array(o.w * o.h);
+    for (let i = 0; i < depth.length; i++) depth[i] = Math.min(65535, Math.round(R.zf[i * 4] * 1000));  // mm
+  }
+  r.setRenderTarget(null);
+  const rgb = new Uint8Array(o.w * o.h * 3);
+  for (let i = 0, j = 0; i < R.rgba.length; i += 4, j += 3) { rgb[j] = R.rgba[i]; rgb[j + 1] = R.rgba[i + 1]; rgb[j + 2] = R.rgba[i + 2]; }
+  return {rgb, depth};   // rows bottom-up (OpenGL order); Python flips
+}
+
+function b64(u8) {
+  if (u8.toBase64) return u8.toBase64();      // native (Chrome 140+), several times faster
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+window.arenaRender = {
+  setup,
+  async load(url) {
+    const t = performance.now();
+    const res = await loadScene(url);
+    R.scene = res.scene; R.movers = res.movers;
+    R.key = R.soft ? softLight(R.scene) : null;
+    R.renderer.compile(R.scene, R.cam);
+    return {ms: performance.now() - t};
+  },
+  setPoses(poses) { for (const [id, v] of Object.entries(poses)) { const g = R.movers[id]; if (g) place(g, v, v.slice(3)); } },
+  // a batch of camera poses -> base64 frames
+  frames(poses, wantDepth = true) {
+    return poses.map(p => {
+      const f = renderOne(p, wantDepth);
+      return {rgb: b64(f.rgb), depth: f.depth ? b64(new Uint8Array(f.depth.buffer)) : null};
+    });
+  },
+  // a batch for arena/render3.py: set the poses of what moves, then render every camera.
+  // (Measured: returning base64 through the DevTools channel is as fast as a WebSocket or a
+  // fetch POST from headless Chrome, ~30-40 MB/s, and needs no extra server.)
+  batch(a) { this.setPoses(a.poses || {}); return this.frames(a.cams, a.depth); },
+  // timing only, nothing sent back: n frames over the given poses
+  bench(poses, n, wantDepth = true) {
+    const t = performance.now();
+    for (let i = 0; i < n; i++) renderOne(poses[i % poses.length], wantDepth);
+    return (performance.now() - t) / n;
+  },
+};
+window.arenaReady = true;
+</script>
+</body></html>

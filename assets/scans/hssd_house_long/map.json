@@ -1,0 +1,47 @@
+{
+  "name": "hssd_house_long",
+  "public": true,
+  "_comment": "HSSD scene 108294816_176710461 (long house with a row of bedrooms): stage + furniture merged into one GLB, doors removed (windows kept). License CC BY-NC 4.0, see LICENSE.txt.",
+  "scene": {
+    "type": "mesh",
+    "name": "hssd_house_long",
+    "visual": "assets/scans/hssd_house_long/hssd_house_long.glb",
+    "y_up": true,
+    "position": [
+      0,
+      0,
+      -0.01
+    ],
+    "add_floor": true,
+    "floor_visible": false,
+    "bounds": [
+      -23.1,
+      -2.0,
+      2.2,
+      7.4
+    ],
+    "spawn_points": {
+      "spot_1": [
+        -14.57,
+        3.52,
+        119
+      ],
+      "spot_2": [
+        -1.67,
+        -0.48,
+        -23
+      ],
+      "spot_3": [
+        -21.37,
+        -0.38,
+        66
+      ],
+      "spot_4": [
+        -7.77,
+        6.22,
+        86
+      ]
+    },
+    "collision_floor_cut": 0.06
+  }
+}

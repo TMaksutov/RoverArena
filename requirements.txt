@@ -1,0 +1,5 @@
+# Python 3.10-3.12.
+numpy>=1.24
+pillow>=10.0
+websockets>=12
+playwright>=1.65.3      # robot cameras: drives the installed Chrome/Edge, no browser download needed

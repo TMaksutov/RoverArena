@@ -1,0 +1,14 @@
+{
+  "map": "assets/scans/replicacad_baked_00/map.json",
+  "sim": {"physics_hz": 60, "control_hz": 10, "camera_hz": 1, "mode": "realtime", "brain_mode": "process"},
+  "record": {"frame_every": 5, "out_dir": "output"},
+  "duration": 40,
+  "robots": [
+    {"name": "red_bot", "spawn": "spot_1", "color": [0.85, 0.15, 0.15, 1],
+     "agent": "agents/map_explorer/agent.py", "agent_config": {"cruise_speed": 0.35},
+     "task": "Explore the apartment without hitting anything."},
+    {"name": "blue_bot", "spawn": "spot_2", "color": [0.15, 0.35, 0.9, 1],
+     "agent": "agents/map_explorer/agent.py", "agent_config": {"cruise_speed": 0.35},
+     "task": "Explore and tell the others what you see."}
+  ]
+}

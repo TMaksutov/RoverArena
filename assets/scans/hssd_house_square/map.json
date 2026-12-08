@@ -1,0 +1,47 @@
+{
+  "name": "hssd_house_square",
+  "public": true,
+  "_comment": "HSSD scene 102815835 (square house): stage + furniture merged into one GLB, doors removed (windows kept). License CC BY-NC 4.0, see LICENSE.txt.",
+  "scene": {
+    "type": "mesh",
+    "name": "hssd_house_square",
+    "visual": "assets/scans/hssd_house_square/hssd_house_square.glb",
+    "y_up": true,
+    "position": [
+      0,
+      0,
+      -0.01
+    ],
+    "add_floor": true,
+    "floor_visible": false,
+    "bounds": [
+      -6.8,
+      -8.3,
+      6.7,
+      8.4
+    ],
+    "spawn_points": {
+      "spot_1": [
+        -3.43,
+        2.37,
+        132
+      ],
+      "spot_2": [
+        5.57,
+        -6.73,
+        42
+      ],
+      "spot_3": [
+        5.97,
+        7.27,
+        -107
+      ],
+      "spot_4": [
+        -5.13,
+        -6.93,
+        53
+      ]
+    },
+    "collision_floor_cut": 0.06
+  }
+}

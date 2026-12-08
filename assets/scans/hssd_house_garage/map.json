@@ -1,0 +1,47 @@
+{
+  "name": "hssd_house_garage",
+  "public": true,
+  "_comment": "HSSD scene 102344403 (large house with garage and yard): stage + furniture merged into one GLB, doors removed (windows kept). License CC BY-NC 4.0, see LICENSE.txt.",
+  "scene": {
+    "type": "mesh",
+    "name": "hssd_house_garage",
+    "visual": "assets/scans/hssd_house_garage/hssd_house_garage.glb",
+    "y_up": true,
+    "position": [
+      0,
+      0,
+      -0.003
+    ],
+    "add_floor": true,
+    "floor_visible": false,
+    "bounds": [
+      -14.2,
+      -19.4,
+      15.6,
+      10.7
+    ],
+    "spawn_points": {
+      "spot_1": [
+        -1.67,
+        3.19,
+        0
+      ],
+      "spot_2": [
+        -10.87,
+        -18.31,
+        -116
+      ],
+      "spot_3": [
+        14.33,
+        6.19,
+        143
+      ],
+      "spot_4": [
+        0.23,
+        -10.31,
+        -3
+      ]
+    },
+    "collision_floor_cut": 0.06
+  }
+}

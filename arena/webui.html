@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MultiBotArena</title>
+<style>
+  :root { --bg:#111418; --panel:#1a1f26; --line:#2a313b; --text:#dde3ea; --muted:#8a96a3;
+          --accent:#4aa3ff; --robot:#ffc861; --tool:#7fd88f; --you:#7cc8ff; --bad:#ff7a7a; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; overflow:hidden; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, "Segoe UI", sans-serif;
+         display:grid; grid-template-rows:1fr; }
+  * { scrollbar-width:thin; scrollbar-color:#333b46 transparent; }
+  ::-webkit-scrollbar { width:6px; height:6px; } ::-webkit-scrollbar-thumb { background:#333b46; border-radius:3px; }
+  #top { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  #top h1 { font-size:16px; margin:0; font-weight:600; flex:1; }
+  #status { font-size:12px; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #helpbtn { padding:1px 9px; border-radius:50%; font-weight:600; }
+  #help { position:fixed; left:340px; top:10px; width:460px; max-height:90vh; overflow:auto; z-index:20; background:var(--panel);
+          border:1px solid var(--accent); border-radius:8px; padding:12px 16px; font-size:13px; box-shadow:0 6px 30px #000a; }
+  #help h3 { margin:10px 0 4px; font-size:13px; color:var(--accent); } #help h3:first-child { margin-top:0; }
+  #help p { margin:0 0 4px; color:var(--text); }
+  #status { color:var(--muted); font-variant-numeric:tabular-nums; }
+  #status b { color:var(--text); font-weight:600; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#555; margin-right:6px; }
+  .dot.on { background:#3ddc84; }
+  main { display:grid; grid-template-columns:330px minmax(0, 1fr); min-height:0; overflow:hidden; }
+  section { border-right:1px solid var(--line); padding:10px; min-height:0; overflow:hidden; display:flex; flex-direction:column; }
+  section:last-child { border-right:0; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:10px 0 5px; font-weight:600; }
+  h2:first-child { margin-top:0; }
+  button, select, input, textarea { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line);
+         border-radius:6px; padding:6px 8px; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  select, input[type=text], textarea { width:100%; }
+  textarea { resize:none; height:56px; }
+  .row { display:flex; gap:6px; margin-top:8px; }
+  .row > * { flex:1; }
+  .hint { color:var(--muted); font-size:12px; margin:6px 0 0; }
+  section.view { display:grid; gap:0; grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr); grid-template-rows:minmax(0,1.2fr) 8px minmax(0,1fr); }
+  .split { background:transparent; border-radius:3px; }
+  .split:hover, .split.drag { background:var(--accent); opacity:.6; }
+  #vsplit { display:none; }
+  #hsplit { cursor:row-resize; grid-column:1 / 4; grid-row:2; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px;
+          display:flex; flex-direction:column; min-height:0; min-width:0; }
+  .card.wide { grid-column:1; grid-row:1; aspect-ratio:16/9; height:100%; max-width:100%; }   /* camera: 16:9, width follows the row height */
+  .cap > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ovl { position:absolute; top:6px; z-index:5; font-size:11px; color:var(--muted); background:rgba(0,0,0,.45); padding:1px 8px; border-radius:10px; }
+  .fx { flex-shrink:0; font-size:11px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  #follow3, #followm { font-size:18px; line-height:1; padding:4px 8px; color:#fff; background:rgba(0,0,0,.6); border:2px solid #fff; text-shadow:0 0 3px #000; }
+  #follow3.on, #followm.on { color:#000; background:#fff; border-color:#fff; text-shadow:none; }
+  .fx.on { color:var(--accent); border-color:var(--accent); }
+  .card .cap { color:var(--muted); font-size:12px; margin-bottom:4px; display:flex; justify-content:space-between; gap:8px;
+               white-space:nowrap; overflow:hidden; }
+  .pic { flex:1; min-height:0; position:relative; background:#000; border-radius:4px; overflow:hidden; }
+  .pic img, .pic canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; }
+  #v3dbox { cursor:grab; outline:none; } #v3dbox:focus-within, #v3dbox:hover { box-shadow:0 0 0 1px var(--accent); }
+  .pic .empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#555; font-size:13px; }
+  #filters { display:flex; gap:12px; color:var(--muted); font-size:12px; margin-bottom:6px; }
+  #log { flex:1; overflow:auto; font:12.5px/1.45 Consolas, "Cascadia Mono", monospace; background:#0c0f12;
+         border:1px solid var(--line); border-radius:6px; padding:8px; white-space:pre-wrap; word-break:break-word; min-height:0; }
+  #log div { padding:1px 0; }
+  .k-robot { color:var(--robot); } .k-tool { color:var(--tool); } .k-you { color:var(--you); }
+  .k-sys { color:var(--muted); } .k-result { color:#fff; font-weight:600; }
+  .k-err { color:var(--bad); }
+  #chatrow { display:flex; gap:6px; margin-top:8px; }
+  #chatwrap { position:relative; }
+  #chatrow textarea { flex:1; resize:none; height:58px; box-sizing:border-box; font:inherit; line-height:1.35; padding:7px 9px; }
+  #chatbtns { display:flex; flex-direction:column; gap:4px; width:74px; }
+  #chatbtns button { height:27px; padding:0; width:100%; box-sizing:border-box; }
+  #tasksb.on { background:#2b3a52; border-color:#4a6a9a; }
+  #tasks { display:none; position:absolute; left:0; right:0; top:100%; z-index:50; margin-top:4px; background:#141a24;
+           border:1px solid #33405a; border-radius:8px; overflow:hidden; box-shadow:0 10px 28px rgba(0,0,0,.6); }
+  #tasks.open { display:block; }
+  #tasks div { padding:6px 10px; cursor:pointer; font-size:12px; border-bottom:1px solid #1d2330; }
+  #tasks div:last-child { border-bottom:0; }
+  #tasks div:hover { background:#22304a; }
+  #result a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <div id="top"><h1>MultiBotArena</h1><button id="helpbtn" title="Help: how the controls work">?</button></div>
+    <div id="status" hidden><span class="dot" id="dot"></span><span id="label">nothing running</span></div>
+    <div id="help" hidden>
+      <h3>Chat</h3><p>Write to the robot in the chat and it does what you say. A run lasts up to an hour; "done" only pauses the robot until your next message.</p>
+      <h3>Map</h3><p>Occupancy map (as in ROS 2): robot, trail, go_to target, objects. Left click sends the robot there along a planned path (like go_to), right click stops it. Mouse wheel zooms, left drag pans, middle click resets the zoom.</p>
+      <h3>Driving by hand</h3><p>Arrow keys: up/down forward and back, left/right turn on the spot, two together drive in an arc. Let go and the agent drives again.</p>
+      <h3>Robot camera</h3><p>Live view from the robot. The agent gets its own photos with look.</p>
+      <h3>3D view</h3><p>WASD move · Q/E rotate · R/F tilt · Z/X or wheel zoom · left drag pan, right drag rotate · 0 overview · 1 robot · Shift faster.</p>
+      <p>⌖ Center on rover keeps the rover in the middle and turns the view when a wall hides it. WASD or panning turns it off.</p>
+      <h3>Layout</h3><p>Drag the borders between the map, the camera and the 3D view. Everything is kept over F5.</p>
+    </div>
+    <div id="m-sandbox">
+      <h2>Map</h2>
+      <select id="mapsel"></select>
+    </div>
+    <h2>Agent</h2>
+    <select id="agent"></select>
+    <div id="chatwrap"><div id="chatrow" style="margin:8px 0 2px"><textarea id="msg" rows="2" placeholder="Message the robot…"></textarea><div id="chatbtns"><button id="send">Send</button><button id="tasksb" title="Task templates">Tasks ▾</button></div></div>
+    <div id="tasks"></div></div>
+    <div id="result" class="hint"></div>
+    <h2>Log</h2>
+    <div id="filters">
+      <label><input type="checkbox" data-k="robot" checked> model notes</label>
+      <label><input type="checkbox" data-k="tool" checked> tool calls</label>
+      <label><input type="checkbox" data-k="sys"> system</label>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <section class="view">
+    <div class="card wide">
+      <div class="pic" id="cambox"><div class="empty" id="cammsg">camera appears after Start</div></div>
+    </div>
+    <div class="split" id="hsplit"></div>
+    <div class="card" style="grid-row:1; grid-column:3">
+      <div class="pic" id="mapbox"><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
+    </div>
+    <div class="split" id="vsplit"></div>
+    <div class="card" style="grid-row:3; grid-column:1 / 4">
+      <div class="pic" id="v3dbox" tabindex="0"><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
+    </div>
+  </section>
+
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let mode = "sandbox", since = 0, cfg = null, mapImg = null, mapUrl = null, last = null, lastLabel = null;
+const show = {robot: true, tool: true, sys: false, you: true, result: true};
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"},
+                                                         body: JSON.stringify(body)});
+  return r.json();
+}
+
+document.querySelectorAll("#filters input").forEach(c => c.onchange = () => {
+  show[c.dataset.k] = c.checked;
+  document.querySelectorAll("#log .k-" + c.dataset.k).forEach(d => d.hidden = !c.checked);
+});
+
+async function init() {
+  cfg = await api("/api/config");
+  $("#mapsel").innerHTML = (cfg.maps || []).map(m => `<option value="${esc(m.path)}">${esc(m.name)}</option>`).join("");
+  $("#agent").innerHTML = cfg.agents.map(a => `<option ${a.includes("simple_vlm") ? "selected" : ""}>${esc(a)}</option>`).join("");
+  const maps = [...$("#mapsel").options].map(o => o.value), saved = localStorage.getItem("sbmap");
+  $("#mapsel").value = maps.includes(saved) ? saved : (maps.find(p => /office_training/.test(p)) || maps[0] || "");
+  const agents = [...$("#agent").options].map(o => o.value), sa = localStorage.getItem("sbagent");
+  if (agents.includes(sa)) $("#agent").value = sa;
+  const st = await api("/api/state?since=0");
+  if (st.running && st.map_path) {                 // a run is going on: show its map and agent
+    $("#mapsel").value = st.map_path; if (st.agent) $("#agent").value = st.agent;
+  }
+  const pick = e => { e.target.blur(); $("#v3dbox").focus(); startRun(); };  // focus leaves the select so arrows drive the rover
+  $("#mapsel").onchange = pick;                // picking a map (or an agent) loads the simulation
+  $("#agent").onchange = pick;
+  if (!st.running) startRun();                     // ...and on the map played last time
+  poll();
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+
+async function startRun() {
+  const req = {mode, agent: $("#agent").value, map: $("#mapsel").value};
+  localStorage.setItem("sbmap", req.map); localStorage.setItem("sbagent", req.agent);
+  $("#log").innerHTML = ""; since = 0; $("#result").innerHTML = ""; cam3 = null;
+  await api("/api/start", req);
+}
+async function send() {
+  const t = $("#msg").value.trim();
+  if (!t) return;
+  $("#msg").value = "";
+  await api("/api/chat", {text: t});
+}
+$("#send").onclick = send;
+$("#msg").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
+const TASKS = ["Explore the whole house and come back", "Find the kitchen", "Find a bed and stop next to it",
+  "Go to the nearest door", "Look around and describe what you see", "Find a sofa", "Find a chair and stop in front of it",
+  "Drive to the farthest room", "Find a plant", "Come back to where you started"];
+TASKS.forEach(t => { const d = document.createElement("div"); d.textContent = t;
+  d.onclick = () => { $("#msg").value = t; showT(false); $("#msg").focus(); }; $("#tasks").append(d); });
+const showT = on => { $("#tasks").classList.toggle("open", on); $("#tasksb").classList.toggle("on", on); };
+$("#tasksb").onclick = e => { e.stopPropagation(); showT(!$("#tasks").classList.contains("open")); };
+document.addEventListener("mousedown", e => { if (!e.target.closest("#chatwrap")) showT(false); });
+$("#msg").onfocus = () => { if (!$("#msg").value) showT(true); };
+$("#msg").oninput = () => showT(false);
+
+// sandbox: arrow keys drive the robot by hand (sent ~5 times a second while held)
+const arrows = {};
+let driveSent = "0,0", driveTimer = null;
+function driveCmd() {
+  const f = (arrows.ArrowUp ? 1 : 0) - (arrows.ArrowDown ? 1 : 0);
+  const t = (arrows.ArrowLeft ? 1 : 0) - (arrows.ArrowRight ? 1 : 0);
+  if (!f) return [0, 1.5 * t];                         // turn on the spot
+  const lin = f > 0 ? 0.5 : -0.3;
+  return [lin, f * 1.0 * t];                           // arc; backing up steers like a car
+}
+function driveSend(force) {
+  const c = driveCmd(), k = c.join(",");
+  if (!force && k === driveSent) return;
+  driveSent = k;
+  api("/api/drive", {lin: c[0], ang: c[1]});
+}
+// map zoom/pan: wheel zooms at the cursor, left drag pans, middle click resets
+const mview = {z: 1, dx: 0, dy: 0}; let mdrag = null, mdragged = false;
+function mapXf(c, m) {
+  const k0 = Math.min(c.width / m.w, c.height / m.h), k = k0 * mview.z;
+  return {k, ox: (c.width - m.w * k) / 2 + mview.dx, oy: (c.height - m.h * k) / 2 + mview.dy};
+}
+$("#map").addEventListener("wheel", e => {
+  e.preventDefault();
+  const c = $("#map"), r = c.getBoundingClientRect();
+  const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
+  const cx = c.width / 2 + mview.dx, cy = c.height / 2 + mview.dy;    // the map centre on screen
+  const f = Math.exp(-e.deltaY * 0.0015), z = Math.min(20, Math.max(1, mview.z * f)), g = z / mview.z;
+  mview.dx += (cx - px) * (g - 1); mview.dy += (cy - py) * (g - 1); mview.z = z;
+  if (z === 1) mview.dx = mview.dy = 0;
+  draw();
+}, {passive: false});
+$("#map").addEventListener("mousedown", e => { if (e.button === 0) { mdrag = [e.clientX, e.clientY]; mdragged = false; } });
+addEventListener("mousemove", e => {
+  if (!mdrag) return;
+  const c = $("#map"), r = c.getBoundingClientRect(), dx = e.clientX - mdrag[0], dy = e.clientY - mdrag[1];
+  if (!mdragged && Math.hypot(dx, dy) < 5) return;
+  if (!mdragged) setFollowM(false);
+  mdragged = true; mdrag = [e.clientX, e.clientY];
+  mview.dx += dx * c.width / r.width; mview.dy += dy * c.height / r.height; draw();
+});
+addEventListener("mouseup", () => { mdrag = null; });
+function setFollowM(on) {
+  window.followm = on; $("#followm").classList.toggle("on", on); localStorage.setItem("followm", on ? "1" : "");
+  if (on && mview.z < 3) mview.z = 3;
+  draw();
+}
+$("#followm").addEventListener("mousedown", e => e.stopPropagation());
+$("#followm").addEventListener("click", e => { e.stopPropagation(); setFollowM(!window.followm); });
+window.followm = !!localStorage.getItem("followm"); $("#followm").classList.toggle("on", window.followm);
+$("#map").addEventListener("auxclick", e => { if (e.button !== 1) return; mview.z = 1; mview.dx = mview.dy = 0; draw(); });
+// sandbox: left click on the map sends the robot there (its own path planner, like go_to)
+$("#map").addEventListener("click", e => {
+  const s = last, c = $("#map");
+  if (mdragged) { mdragged = false; return; }     // it was a pan, not a click
+  if (!driveOn() || !s.map) return;
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1, m = s.map;
+  const {k, ox, oy} = mapXf(c, m);
+  const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
+  const x = m.origin[0] + (px - ox) / k * m.res, y = m.origin[1] + (m.h - (py - oy) / k) * m.res;
+  if (px < ox || py < oy || px > ox + m.w * k || py > oy + m.h * k) return;
+  last.target = [x, y]; last.path = null; draw();   // show the point at once, the path follows
+  api("/api/goto", {x: +x.toFixed(2), y: +y.toFixed(2)});
+});
+$("#map").addEventListener("contextmenu", e => {      // right click: stop, cancel the path
+  if (!driveOn()) return;
+  e.preventDefault();
+  last.target = null; last.path = null; draw();
+  api("/api/halt", {});
+});
+function driveOn() { return mode === "sandbox" && last && last.running && last.mode === "sandbox"; }
+document.addEventListener("keydown", e => {
+  if (!e.key.startsWith("Arrow") || typing() || !driveOn()) return;
+  e.preventDefault();
+  if (arrows[e.key]) return;                           // key repeat
+  arrows[e.key] = true;
+  driveSend();
+  if (!driveTimer) driveTimer = setInterval(() => driveSend(true), 200);
+});
+function driveRelease(key) {
+  if (key) delete arrows[key]; else for (const k in arrows) delete arrows[k];
+  const any = Object.keys(arrows).length > 0;
+  if (!any && driveTimer) { clearInterval(driveTimer); driveTimer = null; }
+  if (driveSent !== "0,0" || !any) driveSend();
+}
+document.addEventListener("keyup", e => { if (e.key.startsWith("Arrow") && arrows[e.key]) { e.preventDefault(); driveRelease(e.key); } });
+window.addEventListener("blur", () => { if (Object.keys(arrows).length) driveRelease(); });
+
+function addLog(ev) {
+  const d = document.createElement("div");
+  let k = ev.kind;
+  if (k === "sys" && /error|Traceback|Exception/i.test(ev.text)) k = "err";
+  d.className = "k-" + k;
+  const prefix = {robot: "robot ", tool: "⚙ ", you: "you: ", result: ""}[ev.kind] ?? "";
+  d.textContent = prefix + ev.text;
+  if (k !== "err" && show[ev.kind] === false) d.hidden = true;
+  const box = $("#log"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.appendChild(d);
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+async function poll() {
+  try {
+    const s = await api("/api/state?since=" + since);
+    if (s.next < since) { since = 0; $("#log").innerHTML = ""; }
+    s.events.forEach(addLog);
+    since = s.next;
+    last = s;
+    $("#dot").classList.toggle("on", s.running);
+    $("#label").innerHTML = s.label ? `<b>${esc(s.label)}</b>` + (s.running ? ` · ${s.t.toFixed(0)} s` : " · finished") : "nothing running";
+    $("#navs").textContent = s.nav ? `motion: ${s.nav} · wall bumps: ${s.bumps}` : "";
+    if (s.map && s.map.url !== mapUrl) { mapUrl = s.map.url; mapImg = new Image(); mapImg.onload = invertMap; mapImg.src = "/out/" + mapUrl; }
+    if (s.label !== lastLabel) cam3 = null;          // new run: 3D view back to the scene overview
+    lastLabel = s.label;
+    draw();
+  } catch (e) { }
+  setTimeout(poll, 150);
+}
+
+new ResizeObserver(() => {                      // the map canvas follows its box: sharp at any window size
+  const box = $("#mapbox"), c = $("#map"), r = devicePixelRatio || 1;
+  c.width = Math.max(1, box.clientWidth * r); c.height = Math.max(1, box.clientHeight * r);
+  draw();
+}).observe($("#mapbox"));
+
+function draw() {
+  const c = $("#map"), g = c.getContext("2d"), s = last, r = devicePixelRatio || 1;
+  g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
+  g.font = `${13 * r}px system-ui`;
+  if (!s || !s.map || !mapImg || !mapImg.complete) { g.fillStyle = "#555"; g.fillText("the map appears after Start", 20 * r, 30 * r); return; }
+  const m = s.map;
+  if (window.followm && s.pose) {                 // "Center on rover": keep the robot in the middle
+    mview.dx = mview.dy = 0;
+    const t = mapXf(c, m);
+    mview.dx = c.width / 2 - (t.ox + (s.pose[0] - m.origin[0]) / m.res * t.k);
+    mview.dy = c.height / 2 - (t.oy + (m.h - (s.pose[1] - m.origin[1]) / m.res) * t.k);
+  }
+  const {k, ox, oy} = mapXf(c, m);
+  const P = (x, y) => [ox + (x - m.origin[0]) / m.res * k, oy + (m.h - (y - m.origin[1]) / m.res) * k];
+  g.imageSmoothingEnabled = false;
+  g.drawImage(mapImg, ox, oy, m.w * k, m.h * k);
+  g.font = `${12 * r}px system-ui`;
+  if (s.gt) {
+    for (const [name, r] of Object.entries(s.gt.rooms || {})) {
+      const [a, b] = P(r[0], r[3]), [cx, cy] = P(r[2], r[1]);
+      g.strokeStyle = "rgba(74,163,255,.35)"; g.strokeRect(a, b, cx - a, cy - b);
+      g.fillStyle = "rgba(74,163,255,.8)"; g.fillText(name, a + 4 * r, b + 14 * r);
+    }
+    for (const o of s.gt.objects || []) {
+      if (["desk", "chair", "wall", "door"].includes(o.kind)) continue;
+      const [x, y] = P(o.x, o.y);
+      g.fillStyle = o.kind === "ball" || /red/.test(o.name) ? "#ff5050" : "#c58cff";
+      g.beginPath(); g.arc(x, y, 4 * r, 0, 7); g.fill();
+      g.fillStyle = "#ccc"; g.fillText(o.name, x + 6 * r, y + 4 * r);
+    }
+  }
+  if (s.trail && s.trail.length > 1) {
+    // fades from the rover back along the path: full for the newest metres, gone after TRAIL_M metres
+    const TRAIL_M = 12, FULL_M = 3, t = s.trail;
+    g.lineWidth = 2 * r; g.lineCap = "round";
+    let dist = 0;
+    for (let i = t.length - 1; i > 0 && dist < TRAIL_M; i--) {
+      const seg = Math.hypot(t[i][0] - t[i-1][0], t[i][1] - t[i-1][1]);
+      const a = 0.8 * Math.max(0, Math.min(1, (TRAIL_M - dist) / (TRAIL_M - FULL_M)));
+      dist += seg;
+      const [x1, y1] = P(t[i][0], t[i][1]), [x0, y0] = P(t[i-1][0], t[i-1][1]);
+      g.strokeStyle = `rgba(255,200,97,${a.toFixed(3)})`; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x0, y0); g.stroke();
+    }
+    g.lineCap = "butt";
+  }
+  if (s.path && s.path.length > 1) {              // the path the robot planned to its target
+    g.strokeStyle = "rgba(61,220,132,.9)"; g.lineWidth = 2 * r; g.setLineDash([6 * r, 4 * r]); g.beginPath();
+    s.path.forEach((p, i) => { const [x, y] = P(p[0], p[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke(); g.setLineDash([]);
+  }
+  if (s.target && s.target.length === 2) {
+    const [x, y] = P(s.target[0], s.target[1]);
+    g.strokeStyle = "#3ddc84"; g.lineWidth = 2 * r; g.beginPath(); g.arc(x, y, 7 * r, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(x - 10 * r, y); g.lineTo(x + 10 * r, y); g.moveTo(x, y - 10 * r); g.lineTo(x, y + 10 * r); g.stroke();
+  }
+  if (s.pose) {
+    const [x, y] = P(s.pose[0], s.pose[1]), a = s.pose[2];
+    // the rover at its real size (WAVE ROVER footprint 194 x 168 mm), an arrow inside shows its heading
+    const ppm = k / m.res, L = 0.194 * ppm, W = 0.168 * ppm;
+    g.save(); g.translate(x, y); g.rotate(-a);
+    g.fillStyle = "rgba(255,200,97,.35)"; g.strokeStyle = "#ffc861"; g.lineWidth = Math.max(1, Math.min(2 * r, L / 12));
+    g.fillRect(-L / 2, -W / 2, L, W); g.strokeRect(-L / 2, -W / 2, L, W);
+    g.fillStyle = "#ffc861"; g.beginPath();
+    g.moveTo(0.4 * L, 0); g.lineTo(-0.3 * L, 0.32 * W); g.lineTo(-0.3 * L, -0.32 * W); g.closePath(); g.fill();
+    g.restore();
+  }
+}
+// ---- free 3D view: the camera lives here, drawn by three.js in this page
+let cam3 = null, keys3 = {}, last3 = performance.now(), drag3 = null;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let saved3 = 0;
+function savedCam() {               // F5 keeps the 3D camera while the same run is going on
+  try { const o = JSON.parse(localStorage.getItem("cam3")); if (o && last && o.label === last.label) return o.cam; } catch (e) {}
+  return null;
+}
+function homeCam() {
+  const o = last && last.gt && last.gt.overview_camera;
+  return o ? {dist: o[0], goal: o[0], yaw: o[1], pitch: o[2], target: [o[3][0], o[3][1]]} : null;
+}
+const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName);
+document.addEventListener("keydown", e => {
+  if (typing() || e.ctrlKey || e.altKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  keys3.shift = e.shiftKey;
+  if (k.length === 1 && "wasdqerfzx".includes(k)) { keys3[k] = true; e.preventDefault(); }
+  if ("wasd".includes(k) && k.length === 1) setFollow(false);
+  if (k === "0") cam3 = homeCam();
+  if (k === "1" && cam3 && last && last.pose) { cam3.target = [last.pose[0], last.pose[1]]; cam3.goal = Math.min(cam3.goal, 4); }
+});
+document.addEventListener("keyup", e => { keys3[e.key.toLowerCase()] = false; keys3.shift = e.shiftKey; });
+window.addEventListener("blur", () => { keys3 = {}; });
+const box3 = $("#v3dbox");
+window.follow3 = false;
+$("#helpbtn").onclick = e => { e.stopPropagation(); $("#help").hidden = !$("#help").hidden; };
+document.addEventListener("mousedown", e => { if (!$("#help").contains(e.target) && e.target.id !== "helpbtn") $("#help").hidden = true; });
+window.dbg3 = () => cam3;
+// draggable borders between the map, the camera and the 3D view (kept in localStorage over F5)
+const viewSec = document.querySelector("section.view");
+let split = {x: 0.5, y: 0.62};
+try { Object.assign(split, JSON.parse(localStorage.getItem("split3") || "{}")); } catch (e) {}
+function applySplit() {
+  viewSec.style.gridTemplateColumns = "fit-content(70%) 8px minmax(0, 1fr)";   // narrow window: the map keeps 30%
+  viewSec.style.gridTemplateRows = `minmax(0, ${split.y}fr) 8px minmax(0, ${1 - split.y}fr)`;
+}
+applySplit();
+for (const [id, ax] of [["vsplit", "x"], ["hsplit", "y"]]) {
+  const el = document.getElementById(id);
+  el.addEventListener("mousedown", e => {
+    e.preventDefault(); el.classList.add("drag");
+    const move = ev => {
+      const r = viewSec.getBoundingClientRect();
+      split[ax] = ax === "x" ? (ev.clientX - r.left - 10) / (r.width - 28) : (ev.clientY - r.top - 10) / (r.height - 28);
+      split[ax] = Math.min(0.9, Math.max(0.1, split[ax]));
+      applySplit();
+    };
+    const up = () => { el.classList.remove("drag"); localStorage.setItem("split3", JSON.stringify(split));
+                       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  });
+}
+function setFollow(on) { window.follow3 = on; $("#follow3").classList.toggle("on", on); localStorage.setItem("follow3", on ? "1" : ""); }
+$("#follow3").onclick = () => setFollow(!window.follow3);
+setFollow(localStorage.getItem("follow3") === "1");      // survives F5
+box3.addEventListener("contextmenu", e => e.preventDefault());
+box3.addEventListener("mousedown", e => { box3.focus(); drag3 = {b: e.button, x: e.clientX, y: e.clientY}; e.preventDefault(); });
+window.addEventListener("mouseup", () => { drag3 = null; });
+window.addEventListener("mousemove", e => {
+  if (!drag3 || !cam3) return;
+  const dx = e.clientX - drag3.x, dy = e.clientY - drag3.y;
+  drag3.x = e.clientX; drag3.y = e.clientY;
+  if (drag3.b === 0 && (dx || dy)) setFollow(false);      // panning the view lets go of the rover
+  const yr = cam3.yaw * Math.PI / 180, up = [-Math.sin(yr), Math.cos(yr)], right = [up[1], -up[0]];
+  if (drag3.b === 0) {                         // hand tool: the ground follows the cursor
+    const mpp = 2 * cam3.dist * Math.tan(Math.PI / 6) / Math.max(box3.clientHeight, 1);
+    const stretch = 1 / Math.max(Math.sin(-cam3.pitch * Math.PI / 180), 0.2);
+    cam3.target[0] += (-right[0] * dx + up[0] * dy * stretch) * mpp;
+    cam3.target[1] += (-right[1] * dx + up[1] * dy * stretch) * mpp;
+  } else if (drag3.b === 2) {
+    cam3.yaw -= dx * 0.3;
+    cam3.pitch = clamp(cam3.pitch - dy * 0.2, -89, -10);
+  }
+});
+box3.addEventListener("wheel", e => {
+  if (!cam3) return;
+  e.preventDefault();
+  cam3.goal = clamp(cam3.goal * (e.deltaY > 0 ? 1.265 : 1 / 1.265), 0.3, 60);   // half the step of the old 1.6
+}, {passive: false});
+function tick3(now) {
+  const dt = Math.min((now - last3) / 1000, 0.1);
+  last3 = now;
+  if (!cam3) cam3 = savedCam() || homeCam();
+  if (cam3 && last && now - saved3 > 500) { saved3 = now; localStorage.setItem("cam3", JSON.stringify({label: last.label, cam: cam3})); }
+  if (cam3) {
+    const d = k => keys3[k] ? 1 : 0, fast = keys3.shift ? 2.5 : 1;
+    const yr = cam3.yaw * Math.PI / 180, up = [-Math.sin(yr), Math.cos(yr)], right = [up[1], -up[0]];
+    const f = d("w") - d("s"), r = d("d") - d("a"), sp = 0.75 * Math.max(cam3.dist, 3) * fast * dt;
+    cam3.target[0] += (up[0] * f + right[0] * r) * sp;
+    cam3.target[1] += (up[1] * f + right[1] * r) * sp;
+    cam3.yaw += (d("e") - d("q")) * 90 * dt;
+    cam3.pitch = clamp(cam3.pitch + (d("f") - d("r")) * 54 * dt, -89, -10);
+    if (d("z") || d("x")) cam3.goal = clamp(cam3.goal * Math.pow(4, (d("x") - d("z")) * dt), 0.3, 60);
+    cam3.dist = Math.exp(Math.log(cam3.dist) + (Math.log(cam3.goal) - Math.log(cam3.dist)) * (1 - Math.exp(-10 * dt)));
+  }
+  if (window.view3d) window.view3d.frame(cam3, last);
+  requestAnimationFrame(tick3);
+}
+requestAnimationFrame(tick3);
+// the map file follows ROS (white = free, black = wall); on screen it is shown inverted
+function invertMap() {
+  const img = mapImg, c = document.createElement("canvas");
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const v = px[i] > 230 ? 0 : px[i] < 60 ? 255 : 55;   // free -> black, wall -> white, unknown -> dark grey
+    px[i] = px[i + 1] = px[i + 2] = v;
+  }
+  g.putImageData(d, 0, 0);
+  c.complete = true; c.naturalWidth = img.naturalWidth;
+  mapImg = c;
+  draw();
+}
+init();
+</script>
+<script type="importmap">
+{"imports": {"three": "/vendor/three/three.module.min.js",
+             "three/addons/": "/vendor/three/"}}
+</script>
+<script type="module">
+// Free 3D view and the robot camera, drawn by the browser (GPU): the scene comes once from
+// <run>/scene3d.json (World.export in arena/world.py), then /live/poses pushes the robot poses.
+// The camera view uses the same scene code and camera as the brain's photos (arena/web/render.html).
+// z is up, metres.
+import * as THREE from "three";
+import { loadScene, place, placeMover, softLight, aimKey } from "/web/scene_loader.js?v=19";   // shared with the robot-camera renderer
+import { CamFilter } from "/web/camfilter.js?v=5";
+
+const box = document.getElementById("v3dbox"), msg = document.getElementById("v3dmsg");
+const renderer = new THREE.WebGLRenderer({antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+box.appendChild(renderer.domElement);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
+// soft shadows (the "light_3" look): a warm key light that follows the view's target and casts VSM shadows
+let keyL = null;
+const camera = new THREE.PerspectiveCamera(60, 2, 0.05, 300);
+camera.up.set(0, 0, 1);
+let scene = null, sceneUrl = null, movers = {}, poses = null, sdata = null;
+window.dbgScene = () => scene;
+const camBox = document.getElementById("cambox"), camMsg = document.getElementById("cammsg");
+const camR = new THREE.WebGLRenderer({antialias: true});
+camBox.appendChild(camR.domElement);
+const camF = new CamFilter(camR);
+camF.set(1);                                    // preview through a wide-angle lens (distortion, vignette)
+camR.shadowMap.enabled = true; camR.shadowMap.type = THREE.VSMShadowMap;
+const viewF = new CamFilter(renderer);   // the 3D view: same AA, shadows and grading, no lens or shake
+viewF.set(2);
+const robotCam = new THREE.PerspectiveCamera(75, 4 / 3, 0.05, 20);
+robotCam.up.set(0, 0, 1);
+
+async function load(url) {
+  msg.textContent = "loading the 3D scene...";
+  msg.style.display = "flex";
+  const r = await loadScene(url);
+  if (url !== sceneUrl) return;                 // another run started meanwhile
+  scene = r.scene; movers = r.movers; sdata = r.data;
+  keyL = softLight(scene);
+  msg.style.display = "none";
+  const c = sdata.cam;
+  if (c) {
+    camR.setSize(960, 540, false);           // the preview is a wide 16:9 view (same vertical angle as the agent's camera)
+    robotCam.fov = c.fov; robotCam.aspect = 16 / 9; robotCam.near = c.near; robotCam.far = c.far;
+    robotCam.updateProjectionMatrix();
+  }
+}
+
+// camera shake: a spring on pitch/roll driven by the rover's acceleration and turning, plus faint floor buzz
+const shake = {t: 0, tp: 0, acc: 0, hit: 0, x: 0, y: 0, yaw: 0, v: 0, w: 0, pitch: 0, dpitch: 0, roll: 0, droll: 0};
+function camShake(p, q) {
+  const now = performance.now() / 1000, dt = Math.min(0.1, now - shake.t);
+  const yaw = new THREE.Euler().setFromQuaternion(q, "ZYX").z;
+  if (!shake.t || dt <= 0) { Object.assign(shake, {t: now, tp: now, x: p[0], y: p[1], yaw}); return [0, 0]; }
+  shake.t = now;
+  const moved = p[0] !== shake.x || p[1] !== shake.y || yaw !== shake.yaw;
+  if (moved || now - shake.tp > 0.3) {          // poses arrive slower than frames: differentiate per new pose only
+    const pdt = Math.max(0.02, now - shake.tp);
+    let dyaw = yaw - shake.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    const vx = ((p[0] - shake.x) * Math.cos(yaw) + (p[1] - shake.y) * Math.sin(yaw)) / pdt;   // forward speed
+    const v = shake.v + (vx - shake.v) * Math.min(1, pdt * 8), w = shake.w + (dyaw / pdt - shake.w) * Math.min(1, pdt * 8);
+    shake.acc = (v - shake.v) / pdt;
+    if (shake.acc < -2.5) shake.hit = Math.min(1, shake.hit + (-shake.acc - 2.5) * 0.15);   // a hard stop: a jolt
+    Object.assign(shake, {tp: now, x: p[0], y: p[1], yaw, v, w});
+  }
+  const v = shake.v, w = shake.w, acc = shake.acc;
+  // targets: speeding up tips the nose up, braking or a crash tips it down; turning leans to the outside
+  const tp = acc > 0 ? Math.min(0.04, acc * 0.012) : Math.max(-0.12, acc * 0.03), tr = Math.max(-0.04, Math.min(0.04, -v * w * 0.03));   // the nose dives harder than it lifts
+  const k = 130, c = 13;            // spring stiffness and damping: a quick, slightly bouncy settle
+  shake.dpitch += (k * (tp - shake.pitch) - c * shake.dpitch) * dt; shake.pitch += shake.dpitch * dt;
+  shake.droll += (k * (tr - shake.roll) - c * shake.droll) * dt;   shake.roll += shake.droll * dt;
+  shake.hit *= Math.exp(-dt * 6);
+  const jolt = shake.hit * 0.03;                                       // crash shake, dies out in ~0.5 s
+  const buzz = Math.min(1, Math.abs(v) / 0.5) * 0.0012 + jolt;               // barely visible floor vibration
+  return [shake.pitch + buzz * Math.sin(now * 53) * Math.sin(now * 7.3), shake.roll + buzz * 0.7 * Math.sin(now * 41 + 1)];
+}
+
+// the robot's front camera at its current pose (same as WheeledRobot.camera_eye_target)
+function drawRobotCam() {
+  const c = sdata && sdata.cam, id = sdata && sdata.robot;
+  const p = poses && id !== null && id !== undefined ? poses[String(id)] : null;
+  if (!c || !p) return;
+  const q = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
+  const eye = new THREE.Vector3(...c.offset).applyQuaternion(q).add(new THREE.Vector3(p[0], p[1], p[2]));
+  const pr = c.pitch_deg * Math.PI / 180;
+  const fwd = new THREE.Vector3(Math.cos(pr), 0, Math.sin(pr)).applyQuaternion(q);
+  robotCam.position.copy(eye);
+  robotCam.lookAt(eye.clone().add(fwd));
+  const [sp, sr] = camShake(p, q);
+  robotCam.rotateX(sp); robotCam.rotateZ(sr);
+  camF.render(scene, robotCam);
+  camMsg.style.display = "none";
+}
+
+const ev = new EventSource("/live/poses");
+ev.onmessage = e => { try { poses = JSON.parse(e.data).poses; } catch (err) {} };
+
+// "Center on rover": if a wall or an object hides the rover, turn the view (yaw first, then steeper)
+// to the nearest angle from which it is seen, smoothly; nothing hides it -> the view is left alone.
+const ray = new THREE.Raycaster();
+let avoid = null, avoidT = 0;
+function eyeAt(cam, yaw, pitch, t) {
+  const yr = yaw * Math.PI / 180, pr = pitch * Math.PI / 180;
+  return new THREE.Vector3(t.x + Math.sin(yr) * Math.cos(pr) * cam.dist, t.y - Math.cos(yr) * Math.cos(pr) * cam.dist,
+                           t.z - Math.sin(pr) * cam.dist);
+}
+function hidden(cam, yaw, pitch, g) {
+  const t = new THREE.Vector3(g.position.x, g.position.y, 0.06);
+  const e = eyeAt(cam, yaw, pitch, t), dir = t.clone().sub(e), len = dir.length();
+  ray.set(e, dir.normalize()); ray.far = len - 0.15;
+  const hits = ray.intersectObjects(scene.children, true);
+  return hits.some(h => h.object.isMesh && h.object.visible && !h.object.material.isShaderMaterial);
+}
+function avoidOcclusion(cam, g) {
+  const now = performance.now();
+  if (now - avoidT > 250) {                       // a few checks a second are enough
+    avoidT = now;
+    if (!hidden(cam, cam.yaw, cam.pitch, g)) avoid = null;
+    else {
+      avoid = null;
+      search: for (const p of [cam.pitch, Math.max(cam.pitch - 20, -89), Math.max(cam.pitch - 40, -89), -89])
+        for (let k = 1; k <= 12; k++)
+          for (const sgn of [1, -1]) {
+            const y = cam.yaw + sgn * k * 15;
+            if (!hidden(cam, y, p, g)) { avoid = {yaw: y, pitch: p}; break search; }
+          }
+    }
+  }
+  if (avoid) {
+    const a = 1 - Math.exp(-3 * 1 / 60);          // smooth: ~1/3 s time constant
+    cam.yaw += (avoid.yaw - cam.yaw) * a;
+    cam.pitch += (avoid.pitch - cam.pitch) * a;
+    if (Math.abs(avoid.yaw - cam.yaw) < 0.5 && Math.abs(avoid.pitch - cam.pitch) < 0.5) avoid = null;
+  }
+}
+window.view3d = {
+  frame(cam, st) {
+    const url = st && st.scene3d;
+    if (url !== sceneUrl) {
+      sceneUrl = url; scene = null; movers = {}; sdata = null;   // keep poses: the stream sends them once, before the scene loads
+      camMsg.style.display = "flex";
+      if (url) load(url).catch(e => { msg.textContent = "3D view failed: " + e; });
+      else { msg.textContent = "3D view appears after Start"; msg.style.display = "flex"; }
+    }
+    if (!scene) return;
+    if (poses) for (const [id, v] of Object.entries(poses)) {
+      const g = movers[id];
+      if (g) placeMover(g, v);
+    }
+    drawRobotCam();
+    if (!cam) return;
+    if (window.follow3) {                                    // "Center on rover": target follows the rover
+      const g = Object.values(movers).find(m => m.userData.wheels);
+      if (g) { cam.target = [g.position.x, g.position.y]; avoidOcclusion(cam, g); }
+    } else avoid = null;
+    const w = box.clientWidth, h = box.clientHeight;
+    if (w < 2 || h < 2) return;
+    const c = renderer.domElement;
+    if (c.width !== Math.round(w * renderer.getPixelRatio()) || c.height !== Math.round(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    // orbit camera (z up): yaw 0 looks along +y
+    const yr = cam.yaw * Math.PI / 180, pr = cam.pitch * Math.PI / 180;
+    const fx = -Math.sin(yr) * Math.cos(pr), fy = Math.cos(yr) * Math.cos(pr), fz = Math.sin(pr);
+    const t = new THREE.Vector3(cam.target[0], cam.target[1], 0);
+    camera.position.set(t.x - fx * cam.dist, t.y - fy * cam.dist, t.z - fz * cam.dist);
+    camera.lookAt(t);
+    aimKey(keyL, t.x, t.y);
+    viewF.render(scene, camera);
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+apartment_1.glb: decimated mesh from the Replica Dataset (Facebook Research / Meta),
+redistributed in the Hugging Face repo ai-habitat/habitat_test_scenes.
+License: Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0).
+Non-commercial use only. https://creativecommons.org/licenses/by-nc/4.0/
+Citation: Straub et al., "The Replica Dataset: A Digital Replica of Indoor Spaces", arXiv:1906.05797, 2019.

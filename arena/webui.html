@@ -62,8 +62,8 @@
   .photo.on { opacity:1; transform:none; }
   .photo.flash { animation:shutter .45s ease-out; }
   @keyframes shutter { 0% { box-shadow:0 0 0 0 #fff; filter:brightness(2.5); } 100% { box-shadow:0 0 0 0 transparent; filter:none; } }
-  .photo img { display:block; flex:1; min-height:0; width:100%; object-fit:contain; }
-  .photo div { padding:6px 10px; font-size:13px; color:#eee; line-height:1.35; background:rgba(0,0,0,.8); }
+  .photo img { display:block; flex:1; min-height:0; width:100%; object-fit:cover; }
+  .photo div { position:absolute; left:0; right:0; bottom:0; padding:28px 14px 12px; font-size:16px; color:#fff; line-height:1.4; text-shadow:0 1px 3px #000; background:linear-gradient(transparent, rgba(0,0,0,.85)); }
   .keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
   .keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
   #keypad3 { grid-template-columns:repeat(3,26px) auto; }

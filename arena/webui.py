@@ -52,6 +52,29 @@ def list_agents():
     return sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, "agents", "*", "agent.py")))
 
 
+def intent(j):
+    """What the rover means to do next, from its reply: shown as its thought bubble."""
+    if not isinstance(j, dict):
+        return "Hmm, let me look again..."
+    if j.get("answer"):
+        return f"I think: {j['answer']}"
+    if j.get("done"):
+        return "Done! Task complete."
+    if j.get("stop"):
+        return "Stopping here."
+    if j.get("explore"):
+        return "Nothing useful here, exploring..."
+    if j.get("target"):
+        return "I see something, heading there."
+    mv = j.get("move")
+    if isinstance(mv, list) and len(mv) == 2:
+        f, t = mv
+        if t and not f:
+            return "Turning to look around."
+        return "Moving forward." if (f or 0) > 0 else "Backing up."
+    return "Thinking..."
+
+
 NOTE_RE = re.compile(r'"note"\s*:\s*"((?:[^"\\]|\\.)*)"')   # the note of a reply whose JSON is broken
 
 
@@ -226,7 +249,7 @@ class Run:
                     continue
                 if attr == "llm_pos":
                     reply = d.get("reply") or ""
-                    note = reply
+                    note, j = reply, None
                     try:
                         j = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
                         note = j.get("note") or reply
@@ -237,7 +260,7 @@ class Run:
                         if m:
                             note = m.group(1)
                     tt = d.get("t", 0)
-                    self.thought = {"text": note, "t": tt}
+                    self.thought = {"text": intent(j), "t": tt}
                     self.photo = {"url": self._frame_at(tt), "note": note, "t": tt}
                     try:
                         j = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])

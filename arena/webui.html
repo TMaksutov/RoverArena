@@ -49,7 +49,8 @@
   .cap > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
   .keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
-  .keypad b.space { grid-column:1 / 4; font-size:11px; }
+  #keypad3 { grid-template-columns:repeat(3,26px) auto; }
+  .keypad b.space { font-size:11px; padding:0 8px; }
   .keypad b.space.lock { border-color:#ffb040; color:#ffb040; }
   .keypad b.on { background:rgba(255,170,40,.85); color:#000; border-color:#ffb040; }
   .ovl { position:absolute; top:6px; z-index:5; font-size:11px; color:var(--muted); background:rgba(0,0,0,.45); padding:1px 8px; border-radius:10px; }
@@ -127,7 +128,7 @@
     </div>
     <div class="split" id="vsplit"></div>
     <div class="card" style="grid-row:3; grid-column:1 / 4">
-      <div class="pic" id="v3dbox" tabindex="0"><div class="keypad" id="keypad3" title="Move the 3D camera: W/S forward/back, A/D sideways, Q/E rotate, Space lock/unlock centring on the rover"><b data-k="q">Q</b><b data-k="w">W</b><b data-k="e">E</b><b data-k="a">A</b><b data-k="s">S</b><b data-k="d">D</b><b data-k=" " class="space">Space ⌖</b></div><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
+      <div class="pic" id="v3dbox" tabindex="0"><div class="keypad" id="keypad3" title="Move the 3D camera: W/S forward/back, A/D sideways, Q/E rotate, Space lock/unlock centring on the rover"><b data-k="q">Q</b><b data-k="w">W</b><b data-k="e">E</b><i></i><b data-k="a">A</b><b data-k="s">S</b><b data-k="d">D</b><b data-k=" " class="space">Space ⌖</b></div><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
     </div>
   </section>
 

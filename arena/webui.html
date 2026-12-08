@@ -593,7 +593,7 @@ function camShake(p, q) {
   shake.hit *= Math.exp(-dt * 6);
   const jolt = shake.hit * 0.03;                                       // crash shake, dies out in ~0.5 s
   const buzz = Math.min(1, Math.abs(v) / 0.5) * 0.0012 + jolt;               // barely visible floor vibration
-  return [shake.pitch + buzz * Math.sin(now * 53) * Math.sin(now * 7.3), shake.roll + buzz * 0.7 * Math.sin(now * 41 + 1)];
+  return shake.out = [shake.pitch + buzz * Math.sin(now * 53) * Math.sin(now * 7.3), shake.roll + buzz * 0.7 * Math.sin(now * 41 + 1)];
 }
 
 // the robot's front camera at its current pose (same as WheeledRobot.camera_eye_target)
@@ -669,6 +669,8 @@ window.view3d = {
       if (g) placeMover(g, v);
     }
     drawRobotCam();
+    const rv = sdata && movers[String(sdata.robot)];
+    if (rv && shake.out) { rv.rotateY(-shake.out[0]); rv.rotateX(-shake.out[1]); }   // the body rocks on its suspension like the camera
     if (!cam) return;
     const rid = Object.keys(movers).find(id => movers[id].userData.wheels);
     if (window.follow3 && rid) {                      // "Center on rover": target follows the rover

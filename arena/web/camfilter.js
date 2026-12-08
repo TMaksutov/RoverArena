@@ -11,7 +11,7 @@ import * as THREE from "three";
 // no sensor noise or compression blocks. shad / high: colour added to the shadows / highlights, fade lifts the blacks
 const W = {k: 0.28, chroma: 0.004, vignette: 0.6, blur: 0.3, glare: 0.2};
 export const PRESETS = [{name: "Off"}, {...W, name: "Wide-angle lens", sat: 0.95, warm: 0.1},
-                        {name: "Clean", glare: 0.2, sat: 0.95, warm: 0.1}];   // 3D view: AA + grading, no lens
+                        {name: "Clean", blur: 0.3, glare: 0.2, sat: 0.95, warm: 0.1}];   // 3D view: AA, soft focus + grading, no lens
 
 const VERT = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 

@@ -10,7 +10,7 @@ const texLoader = new THREE.TextureLoader(), texCache = {};
 
 function texture(url) {
   if (!texCache[url]) {
-    texCache[url] = texLoader.loadAsync(url).then(t => { t.colorSpace = THREE.SRGBColorSpace; return t; });
+    texCache[url] = texLoader.loadAsync(url).then(t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; });
   }
   return texCache[url];
 }
@@ -64,7 +64,7 @@ function finish(root, flat) {                    // scans: front faces only (no 
   root.traverse(m => {
     if (!m.isMesh) return;
     for (const mat of [].concat(m.material)) {
-      if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+      if (mat.map) { mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 8; }
       mat.side = THREE.FrontSide;
       // no environment map here: metallic surfaces would only reflect black, so keep them diffuse
       if (mat.isMeshStandardMaterial) { mat.metalness = Math.min(mat.metalness, 0.1); mat.metalnessMap = null;

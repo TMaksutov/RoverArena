@@ -62,6 +62,7 @@ class Run:
         self.run_dir = None         # folder of the current run
         self.llm_pos = self.log_pos = 0
         self.trail, self.pose, self.nav, self.t, self.bumps = [], None, None, 0.0, 0
+        self.thought, self.photo, self.task = None, None, None
         self.target = self.path = None
         self.gt = None
 
@@ -122,6 +123,7 @@ class Run:
         with open(CHAT, "a", encoding="utf-8") as f:
             f.write(json.dumps({"to": "*", "text": text}) + "\n")
         self.add("you", text)
+        self._set_task(text)
 
     def drive(self, lin, ang):
         """Sandbox arrow keys: one [linear, angular] command for the robot, through the chat file."""
@@ -136,6 +138,7 @@ class Run:
             return
         with open(CHAT, "a", encoding="utf-8") as f:
             f.write(json.dumps({"to": "*", "halt": True}) + "\n")
+        self._set_task(None)
 
     def goto(self, x, y):
         """Sandbox map click: send the robot to (x, y) with its path planner, through the chat file."""
@@ -143,12 +146,29 @@ class Run:
             return
         with open(CHAT, "a", encoding="utf-8") as f:
             f.write(json.dumps({"to": "*", "goto": [x, y]}) + "\n")
+        self._set_task(f"Drive to the point [{x:.1f}, {y:.1f}]", click=True)
+
+    def _set_task(self, text, click=False):
+        """The human's latest command, shown in the 3D view until the agent finishes it (or a stop)."""
+        with self.lock:
+            self.task = {"text": text, "t": self.t, "click": click} if text else None
+
+    def _frame_at(self, t):
+        """The saved camera frame closest before sim time t (frames: every 5th control step at 10 Hz)."""
+        fd = os.path.join(self.run_dir, "participant", "frames")
+        k = int(t * 10) // 5 * 5
+        for i in range(k, max(-1, k - 50), -5):
+            f = os.path.join(fd, f"frame_{i:05d}.png")
+            if os.path.isfile(f):
+                return "/out/" + os.path.relpath(f, OUT).replace(os.sep, "/")
+        return None
 
     # ------------------------------------------------------------------ reading
     def _new_run(self, run_dir):
         self.run_dir, self.llm_pos, self.log_pos = run_dir, 0, 0
         self.trail, self.pose, self.nav, self.t, self.bumps, self.target, self.gt = [], None, None, 0.0, 0, None, None
         self.path = None
+        self.thought, self.photo, self.task = None, None, None   # latest agent note, the photo it was given, the human's open command
 
     def _read(self, proc):
         for line in proc.stdout:
@@ -210,6 +230,15 @@ class Run:
                             note += f'  [answer: {j["answer"]}]'
                     except ValueError:
                         pass
+                    tt = d.get("t", 0)
+                    self.thought = {"text": note, "t": tt}
+                    self.photo = {"url": self._frame_at(tt), "note": note, "t": tt}
+                    try:
+                        j = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
+                    except ValueError:
+                        j = {}
+                    if self.task and not self.task["click"] and tt > self.task["t"] + 1 and (j.get("done") or j.get("stop")):
+                        self.task = None                   # the agent says it is finished (or stops for it)
                     lat = (d.get("usage") or {}).get("latency_s")
                     self.add("robot", f"{d.get('t', 0):.0f}s: {note}" + (f"  ({lat:.1f} s)" if lat else ""))
                 else:
@@ -222,6 +251,8 @@ class Run:
                         elif d.get("nav") in ("idle", "reached", "blocked"):
                             self.target = None
                         self.bumps += int(bool(d.get("collided")))
+                        if self.task and self.task["click"] and self.t > self.task["t"] + 1 and d.get("nav") in ("reached", "idle", "blocked"):
+                            self.task = None
                         if not self.trail or abs(self.trail[-1][0] - p[0]) + abs(self.trail[-1][1] - p[1]) > 0.1:
                             self.trail.append([round(p[0], 2), round(p[1], 2)])
 
@@ -260,7 +291,7 @@ class Run:
                     "pose": self.pose, "t": self.t, "nav": self.nav, "bumps": self.bumps,
                     "trail": self.trail[max(tsince, len(self.trail) - 1500):], "trail_next": len(self.trail),
                     "trail_id": id(self.trail), "target": self.target, "path": self.path, "gt": self.gt,
-                    "map": map_info, "map_path": getattr(self, "map_path", ""), "agent": getattr(self, "agent", "")}
+                    "map": map_info, "thought": self.thought, "photo": self.photo, "task": self.task, "map_path": getattr(self, "map_path", ""), "agent": getattr(self, "agent", "")}
 
 
 RUN = Run()

@@ -67,11 +67,12 @@
   .photo .frame { position:relative; display:flex; flex-direction:column; padding:10px 10px 0; background:#f4f1ea;
                   border-radius:3px; box-shadow:0 8px 30px rgba(0,0,0,.7); transform:rotate(-2deg) scale(.85); transition:transform .45s cubic-bezier(.2,1.4,.4,1); }
   .photo.on .frame { transform:rotate(-1.2deg); }
-  .photo.flash .frame { animation:shutter .45s ease-out; }
-  @keyframes shutter { 0% { filter:brightness(2.5); } 100% { filter:none; } }
+  .photo.on { transition:none; }                   /* appears at once, under the flash; fades out slowly */
+  .photo.flash::before { content:""; position:absolute; inset:0; z-index:3; background:#fff; border-radius:4px; animation:shutter .5s ease-out forwards; }
+  @keyframes shutter { 0% { opacity:1; } 100% { opacity:0; } }
   .pic .photo canvas { position:static; display:block; background:#000; }
-  .photo .cap { position:absolute; left:10px; right:10px; bottom:30px; padding:36px 16px 14px; font-size:22px; font-weight:500; color:#fff; line-height:1.4;
-                text-shadow:0 1px 3px #000; background:linear-gradient(transparent, rgba(0,0,0,.85)); }
+  .photo .pcap { position:absolute; left:10px; right:10px; bottom:30px; padding:36px 16px 14px; font-size:22px; font-weight:500; color:#fff; line-height:1.4;
+                text-shadow:0 1px 3px #000; background:linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75) 35%, rgba(0,0,0,.9)); }
   .photo .frame::after { content:""; flex:none; height:30px; }
   .keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
   .keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
@@ -150,7 +151,7 @@
     </div>
     <div class="split" id="hsplit"></div>
     <div class="card" style="grid-row:1; grid-column:3">
-      <div class="pic" id="mapbox"><div id="photo" class="photo"><div class="frame"><canvas></canvas><div class="cap"></div></div></div><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
+      <div class="pic" id="mapbox"><div id="photo" class="photo"><div class="frame"><canvas></canvas><div class="pcap"></div></div></div><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
     </div>
     <div class="split" id="vsplit"></div>
     <div class="card" style="grid-row:3; grid-column:1 / 4">
@@ -336,7 +337,7 @@ function showPhoto(p) {                            // the photo the agent was gi
     window.lensPhoto(img, cv);                       // through the same lens as the camera view
     const W = el.clientWidth - 48, H = el.clientHeight - 68, k = Math.min(W / cv.width, H / cv.height);   // fit inside the frame
     cv.style.width = Math.round(cv.width * k) + "px"; cv.style.height = Math.round(cv.height * k) + "px";
-    el.querySelector(".cap").textContent = "📷 " + p.note;
+    el.querySelector(".pcap").textContent = "📷 " + p.note;
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("on", "flash");
     clearTimeout(photoTimer); photoTimer = setTimeout(() => el.classList.remove("on"), 4000);
   };

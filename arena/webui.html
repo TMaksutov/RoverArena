@@ -407,9 +407,9 @@ window.addEventListener("blur", () => { keys3 = {}; });
 const box3 = $("#v3dbox");
 window.follow3 = false;
 let wantChase = false;
-function startChase() {             // start view: 0.55 m behind the rover, 15 deg down; then only the position follows it
+function startChase() {             // start view: 0.55 m from the rover, 47 deg off its rear, 23 deg down; then only the position follows it
   const h = last.pose[2] * 180 / Math.PI;
-  cam3 = {dist: 0.55, goal: 0.55, yaw: h - 90, pitch: -15, target: [last.pose[0], last.pose[1]]};
+  cam3 = {dist: 0.55, goal: 0.55, yaw: h - 137, pitch: -23, target: [last.pose[0], last.pose[1]]};
   setFollow(true);
 }
 $("#helpbtn").onclick = e => { e.stopPropagation(); $("#help").hidden = !$("#help").hidden; };

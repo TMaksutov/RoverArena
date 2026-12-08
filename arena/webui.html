@@ -392,6 +392,13 @@ function draw() {
   const P = (x, y) => [ox + (x - m.origin[0]) / m.res * k, oy + (m.h - (y - m.origin[1]) / m.res) * k];
   g.imageSmoothingEnabled = false;
   g.drawImage(mapImg, ox, oy, m.w * k, m.h * k);
+  if (k >= 3) {                                   // lidar cells as tiles: a 1 px gap between them
+    g.fillStyle = "#000";
+    const x0 = Math.max(0, Math.floor(-ox / k)), x1 = Math.min(m.w, Math.ceil((c.width - ox) / k));
+    const y0 = Math.max(0, Math.floor(-oy / k)), y1 = Math.min(m.h, Math.ceil((c.height - oy) / k));
+    for (let i = x0; i <= x1; i++) g.fillRect(Math.round(ox + i * k), oy + y0 * k, 1, (y1 - y0) * k);
+    for (let j = y0; j <= y1; j++) g.fillRect(ox + x0 * k, Math.round(oy + j * k), (x1 - x0) * k, 1);
+  }
   g.font = `${12 * r}px system-ui`;
   if (s.gt) {
     for (const [name, r] of Object.entries(s.gt.rooms || {})) {
@@ -574,8 +581,8 @@ function invertMap() {
   g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
   for (let i = 0; i < px.length; i += 4) {
-    const v = px[i] > 230 ? 0 : px[i] < 60 ? 255 : 55;   // free -> black, wall -> white, unknown -> dark grey
-    px[i] = px[i + 1] = px[i + 2] = v;
+    const v = px[i] > 230 ? [26, 34, 46] : px[i] < 60 ? [150, 225, 255] : [10, 12, 16];   // free: slate, wall: ice blue, unknown: near black
+    px[i] = v[0]; px[i + 1] = v[1]; px[i + 2] = v[2];
   }
   g.putImageData(d, 0, 0);
   c.complete = true; c.naturalWidth = img.naturalWidth;

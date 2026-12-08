@@ -474,6 +474,7 @@ function tick3(now) {
     if (!cam3) { cam3 = homeCam(); wantChase = true; }        // new run: chase view once the rover's pose arrives
   }
   if (wantChase && last && last.pose && last.gt) { startChase(); wantChase = false; }
+  const cv3 = box3.querySelector("canvas"); if (cv3) cv3.style.visibility = wantChase ? "hidden" : "";   // no overview flash before the start view
   if (cam3 && last && now - saved3 > 500) { saved3 = now; localStorage.setItem("cam3", JSON.stringify({label: last.label, cam: cam3})); }
   if (cam3) {
     const d = k => keys3[k] ? 1 : 0, fast = keys3.shift ? 2.5 : 1;

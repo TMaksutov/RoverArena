@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import glob
 import json
+import re
 import mimetypes
 mimetypes.add_type("text/javascript", ".js")   # Windows can map .js to text/plain: modules would not load
 import os
@@ -49,6 +50,9 @@ def list_maps():
 
 def list_agents():
     return sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, "agents", "*", "agent.py")))
+
+
+NOTE_RE = re.compile(r'"note"\s*:\s*"((?:[^"\\]|\\.)*)"')   # the note of a reply whose JSON is broken
 
 
 class Run:
@@ -228,8 +232,10 @@ class Run:
                         note = j.get("note") or reply
                         if j.get("answer"):
                             note += f'  [answer: {j["answer"]}]'
-                    except ValueError:
-                        pass
+                    except ValueError:                  # broken JSON from a small model: still pull out the note
+                        m = NOTE_RE.search(reply)
+                        if m:
+                            note = m.group(1)
                     tt = d.get("t", 0)
                     self.thought = {"text": note, "t": tt}
                     self.photo = {"url": self._frame_at(tt), "note": note, "t": tt}

@@ -47,6 +47,9 @@
           display:flex; flex-direction:column; min-height:0; min-width:0; }
   .card.wide { grid-column:1; grid-row:1; aspect-ratio:16/9; height:100%; max-width:100%; }   /* camera: 16:9, width follows the row height */
   .cap > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
+  #keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
+  #keypad b.on { background:rgba(255,170,40,.85); color:#000; border-color:#ffb040; }
   .ovl { position:absolute; top:6px; z-index:5; font-size:11px; color:var(--muted); background:rgba(0,0,0,.45); padding:1px 8px; border-radius:10px; }
   .fx { flex-shrink:0; font-size:11px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; white-space:nowrap; }
   #follow3, #followm { font-size:18px; line-height:1; padding:4px 8px; color:#fff; background:rgba(0,0,0,.6); border:2px solid #fff; text-shadow:0 0 3px #000; }
@@ -114,7 +117,7 @@
 
   <section class="view">
     <div class="card wide">
-      <div class="pic" id="cambox"><div class="empty" id="cammsg">camera appears after Start</div></div>
+      <div class="pic" id="cambox"><div id="keypad" title="Drive the rover with the arrow keys"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><div class="empty" id="cammsg">camera appears after Start</div></div>
     </div>
     <div class="split" id="hsplit"></div>
     <div class="card" style="grid-row:1; grid-column:3">
@@ -258,18 +261,21 @@ $("#map").addEventListener("contextmenu", e => {      // right click: stop, canc
   last.target = null; last.path = null; draw();
   api("/api/halt", {});
 });
+function keypadShow() { document.querySelectorAll("#keypad b").forEach(b => b.classList.toggle("on", !!arrows[b.dataset.k])); }
 function driveOn() { return mode === "sandbox" && last && last.running && last.mode === "sandbox"; }
 document.addEventListener("keydown", e => {
   if (!e.key.startsWith("Arrow") || typing() || !driveOn()) return;
   e.preventDefault();
   if (arrows[e.key]) return;                           // key repeat
   arrows[e.key] = true;
+  keypadShow();
   driveSend();
   if (!driveTimer) driveTimer = setInterval(() => driveSend(true), 200);
 });
 function driveRelease(key) {
   if (key) delete arrows[key]; else for (const k in arrows) delete arrows[k];
   const any = Object.keys(arrows).length > 0;
+  keypadShow();
   if (!any && driveTimer) { clearInterval(driveTimer); driveTimer = null; }
   if (driveSent !== "0,0" || !any) driveSend();
 }

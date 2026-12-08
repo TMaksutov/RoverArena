@@ -410,7 +410,7 @@ window.chase3 = false;
 let wantChase = false;
 function startChase() {             // third-person view: 1 m behind and 1 m above the rover, turning with it
   const h = last.pose[2] * 180 / Math.PI;
-  cam3 = {dist: Math.SQRT2, goal: Math.SQRT2, yaw: h - 90, pitch: -45, target: [last.pose[0], last.pose[1]]};
+  cam3 = {dist: 0.55, goal: 0.55, yaw: h - 90, pitch: -15, target: [last.pose[0], last.pose[1]]};
   window.chase3 = true;
 }
 $("#helpbtn").onclick = e => { e.stopPropagation(); $("#help").hidden = !$("#help").hidden; };
@@ -665,13 +665,13 @@ window.view3d = {
     drawRobotCam();
     if (!cam) return;
     const rid = Object.keys(movers).find(id => movers[id].userData.wheels);
-    if (window.chase3 && rid && poses && poses[rid]) {      // third-person chase view: 1 m behind and 1 m above
+    if (window.chase3 && rid && poses && poses[rid]) {      // third-person chase view: 0.55 m behind, 15 deg down
       const v = poses[rid], h = 2 * Math.atan2(v[5], v[6]) * 180 / Math.PI;
       cam.target = [v[0], v[1]];
       const want = h - 90;                                   // yaw 0 looks along +y, rover heading 0 = +x
       const d = ((want - cam.yaw) % 360 + 540) % 360 - 180;  // shortest turn
       cam.yaw += d * (1 - Math.exp(-4 / 60));                // smooth, ~1/4 s
-      cam.pitch = -45;
+      cam.pitch = -15;
       avoid = null;
     } else if (window.follow3 && rid) {                      // "Center on rover": target follows the rover
       const g = movers[rid];

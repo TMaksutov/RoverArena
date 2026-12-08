@@ -47,9 +47,9 @@
           display:flex; flex-direction:column; min-height:0; min-width:0; }
   .card.wide { grid-column:1; grid-row:1; aspect-ratio:16/9; height:100%; max-width:100%; }   /* camera: 16:9, width follows the row height */
   .cap > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
-  #keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
-  #keypad b.on { background:rgba(255,170,40,.85); color:#000; border-color:#ffb040; }
+  .keypad { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:5; display:grid; grid-template-columns:repeat(3,26px); gap:3px; pointer-events:none; }
+  .keypad b { height:24px; line-height:24px; text-align:center; font-size:13px; color:#ddd; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.35); border-radius:5px; }
+  .keypad b.on { background:rgba(255,170,40,.85); color:#000; border-color:#ffb040; }
   .ovl { position:absolute; top:6px; z-index:5; font-size:11px; color:var(--muted); background:rgba(0,0,0,.45); padding:1px 8px; border-radius:10px; }
   .fx { flex-shrink:0; font-size:11px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; white-space:nowrap; }
   #follow3, #followm { font-size:18px; line-height:1; padding:4px 8px; color:#fff; background:rgba(0,0,0,.6); border:2px solid #fff; text-shadow:0 0 3px #000; }
@@ -117,7 +117,7 @@
 
   <section class="view">
     <div class="card wide">
-      <div class="pic" id="cambox"><div id="keypad" title="Drive the rover with the arrow keys"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><div class="empty" id="cammsg">camera appears after Start</div></div>
+      <div class="pic" id="cambox"><div class="keypad" id="keypad" title="Drive the rover with the arrow keys"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><div class="empty" id="cammsg">camera appears after Start</div></div>
     </div>
     <div class="split" id="hsplit"></div>
     <div class="card" style="grid-row:1; grid-column:3">
@@ -125,7 +125,7 @@
     </div>
     <div class="split" id="vsplit"></div>
     <div class="card" style="grid-row:3; grid-column:1 / 4">
-      <div class="pic" id="v3dbox" tabindex="0"><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
+      <div class="pic" id="v3dbox" tabindex="0"><div class="keypad" id="keypad3" title="Move the 3D camera: W/S forward/back, A/D sideways, Q/E rotate"><b data-k="q">Q</b><b data-k="w">W</b><b data-k="e">E</b><b data-k="a">A</b><b data-k="s">S</b><b data-k="d">D</b></div><button id="follow3" class="fx ovl" style="right:6px" title="Center on rover: keep the 3D view centred on the rover (WASD or dragging the view turns it off)">⌖</button><div class="empty" id="v3dmsg">3D view appears after Start</div></div>
     </div>
   </section>
 
@@ -482,6 +482,7 @@ function tick3(now) {
   if (wantChase && last && last.pose && last.gt) { startChase(); wantChase = false; }
   const cv3 = box3.querySelector("canvas"); if (cv3) cv3.style.visibility = wantChase ? "hidden" : "";   // no overview flash before the start view
   if (cam3 && last && now - saved3 > 500) { saved3 = now; localStorage.setItem("cam3", JSON.stringify({label: last.label, cam: cam3})); }
+  document.querySelectorAll("#keypad3 b").forEach(b => b.classList.toggle("on", !!keys3[b.dataset.k]));
   if (cam3) {
     const d = k => keys3[k] ? 1 : 0, fast = keys3.shift ? 2.5 : 1;
     const yr = cam3.yaw * Math.PI / 180, up = [-Math.sin(yr), Math.cos(yr)], right = [up[1], -up[0]];

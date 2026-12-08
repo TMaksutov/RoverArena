@@ -615,7 +615,7 @@ function drawRobotCam() {
   robotCam.position.copy(eye);
   robotCam.lookAt(eye.clone().add(fwd));
   const [sp, sr] = camShake(p, q);
-  robotCam.rotateX(sp); robotCam.rotateZ(sr);
+  robotCam.rotateX(sp * 0.6); robotCam.rotateZ(sr * 0.6);   // the camera shakes a bit less than the body
   camF.render(scene, robotCam);
   camMsg.style.display = "none";
 }

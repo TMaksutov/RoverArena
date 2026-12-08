@@ -399,8 +399,8 @@ function draw() {
       const x = W[i], y = W[i + 1];
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const px = Math.round(ox + x * k), py = Math.round(oy + y * k), q = Math.round(ox + (x + 1) * k) - px;
-      g.fillStyle = "#1a222e"; g.fillRect(px, py, q, q);
-      g.fillStyle = "#96e1ff"; g.fillRect(px, py, q - gap, q - gap);
+      g.fillStyle = "#000"; g.fillRect(px, py, q, q);
+      g.fillStyle = "#fff"; g.fillRect(px, py, q - gap, q - gap);
     }
   }
   g.font = `${12 * r}px system-ui`;
@@ -585,12 +585,12 @@ function invertMap() {
   g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
   for (let i = 0; i < px.length; i += 4) {
-    const v = px[i] > 230 ? [26, 34, 46] : px[i] < 60 ? [150, 225, 255] : [10, 12, 16];   // free: slate, wall: ice blue, unknown: near black
+    const v = px[i] > 230 ? [0, 0, 0] : px[i] < 60 ? [255, 255, 255] : [55, 55, 55];   // free -> black, wall -> white, unknown -> dark grey
     px[i] = v[0]; px[i + 1] = v[1]; px[i + 2] = v[2];
   }
   g.putImageData(d, 0, 0);
   const walls = [];                                    // wall cells, drawn as separate tiles when zoomed in
-  for (let i = 0, n = 0; i < px.length; i += 4, n++) if (px[i] === 150) walls.push(n % c.width, (n / c.width) | 0);
+  for (let i = 0, n = 0; i < px.length; i += 4, n++) if (px[i] === 255) walls.push(n % c.width, (n / c.width) | 0);
   c.walls = walls;
   c.complete = true; c.naturalWidth = img.naturalWidth;
   mapImg = c;

@@ -2,6 +2,8 @@
 
 A testbed for robot "brains" (LLM/VLM agents, classic algorithms) running on the same standard wheeled robot. Scenes are rendered with three.js; there is no physics engine.
 
+![Sandbox page: robot camera, occupancy map and 3D view of an HSSD house](docs/screenshot.jpg)
+
 ## Quick start (Windows)
 
 **Double-click `start.bat`.** http://localhost:8080 opens in the browser, with everything in one place:
@@ -16,6 +18,7 @@ All on one page. Tool calls are also written to `<run>\participant\tools.jsonl`.
 From the command line (for scripts and servers; no windows, you can watch the run on the `start.bat` page):
 
 ```powershell
+$env:PATH = "$PWD\.venv\Library\bin;$env:PATH"   # conda DLLs (start.bat does this for you)
 .venv\python.exe run_arena.py --agent agents\simple_vlm\agent.py   # sandbox in the office, chat via --chat-file
 .venv\python.exe run_arena.py --map assets\scans\replica_apartment_1\map.json --text "drive to the kitchen"
 ```
@@ -43,12 +46,24 @@ enables a periodic camera.
 
 ## Environment
 
+Recommended on Windows (this is the layout `start.bat` expects): download
+[micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html) as `tools\micromamba.exe`, then:
+
+```powershell
+$env:MAMBA_ROOT_PREFIX="$HOME\.mamba"; .\tools\micromamba.exe create -y -p "$PWD\.venv" -f environment.yml
+```
+
+Or with plain pip (then `start.bat` won't find Python: run `.venv\Scripts\python.exe -m arena.webui` instead, and use `.venv\Scripts\python.exe` in place of `.venv\python.exe` below):
+
 ```powershell
 python -m venv .venv; .venv\Scripts\pip install -r requirements.txt
 ```
 
-Or via conda-forge: `$env:MAMBA_ROOT_PREFIX="$HOME\.mamba"; .\tools\micromamba.exe create -y -p "$PWD\.venv" -f environment.yml`.
 Cameras need Chrome or Edge installed (Playwright drives it headless).
+
+For the LLM agents, copy `.env.example` to `.env` and put your OpenRouter key in it.
+
+A participant who runs only their brain remotely (no simulator) needs just `requirements-client.txt`.
 
 ## Architecture
 
@@ -108,6 +123,14 @@ Put the scan in `assets/scans/my_room/` and reference it in a map (`maps/*.json`
 ```
 
 Spawn points: `[x, y, yaw_degrees]`; in the robot config use `"spawn": "start_a"` or directly `[x, y, yaw]`.
+
+## License
+
+Code: MIT (see `LICENSE`). The bundled three.js is MIT as well (`arena/vendor/three/LICENSE`).
+
+The 3D scenes in `assets/scans/` are third-party data under their own licenses (see each folder's
+`LICENSE.txt` and `assets/scans/README.md`): Replica, ReplicaCAD and HSSD, **non-commercial use only
+(CC BY-NC 4.0)**. This is a non-commercial research project.
 
 ## Ideas under discussion (not decided)
 

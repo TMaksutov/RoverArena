@@ -7,7 +7,7 @@ stays the default.
 | folder | what | license |
 |---|---|---|
 | `replica_apartment_1/` | Real RGB-D scan of an apartment (Replica dataset, decimated, from `ai-habitat/habitat_test_scenes` on Hugging Face). Most photographic; dark lighting, some holes in walls/floor. | **CC BY-NC 4.0: non-commercial use only** |
-| `replicacad_baked_00/` | ReplicaCAD apartment with baked lighting (`ai-habitat/ReplicaCAD_baked_lighting`, stage `Baked_sc0_staging_00`). Clean, bright, but looks CAD-made. | **CC BY 4.0** (see LICENSE.txt) |
+| `replicacad_baked_00/` | ReplicaCAD apartment with baked lighting (`ai-habitat/ReplicaCAD_baked_lighting`, stage `Baked_sc0_staging_00`). Clean, bright, but looks CAD-made. | **CC BY-NC 4.0** (see LICENSE.txt) |
 | `hssd_flat_small/` | HSSD scene 104862660_172226844: small flat (~114 m2 floor). | **CC BY-NC 4.0** |
 | `hssd_house_courtyard/` | HSSD scene 106366434_174226881: one-storey house (~200 m2). | **CC BY-NC 4.0** |
 | `hssd_house_long/` | HSSD scene 108294816_176710461: long house, row of bedrooms (~180 m2). | **CC BY-NC 4.0** |
@@ -22,10 +22,14 @@ Habitat", NeurIPS 2021. Replica: Straub et al., "The Replica Dataset", 2019.
 
 ## Run
 
-    .venv\python.exe run_arena.py --config assets/scans/replica_apartment_1/demo.json
-    .venv\python.exe run_arena.py --config assets/scans/replicacad_baked_00/demo.json --duration 15
+Pick the scene on the `start.bat` page, or from the command line:
 
-Each folder's `map.json` is a normal map file, so any arena config can point `"map"` at it.
+    .venv\python.exe run_arena.py --map assets/scans/replica_apartment_1/map.json
+    .venv\python.exe run_arena.py --map assets/scans/replicacad_baked_00/map.json --duration 15
+
+Each folder's `map.json` is a normal map file.
+
+Building new HSSD scenes needs `tools/hssd_import`, which is not in this repository.
 
 ## Add your own scan
 

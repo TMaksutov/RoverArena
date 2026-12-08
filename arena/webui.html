@@ -64,13 +64,12 @@
   .photo { position:absolute; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; padding:14px;
            background:rgba(0,0,0,.55); border-radius:4px; pointer-events:none; opacity:0; transition:opacity .35s; }
   .photo.on { opacity:1; }
-  .photo .frame { position:relative; display:flex; flex-direction:column; width:100%; max-height:100%; padding:10px 10px 0; background:#f4f1ea;
+  .photo .frame { position:relative; display:flex; flex-direction:column; padding:10px 10px 0; background:#f4f1ea;
                   border-radius:3px; box-shadow:0 8px 30px rgba(0,0,0,.7); transform:rotate(-2deg) scale(.85); transition:transform .45s cubic-bezier(.2,1.4,.4,1); }
   .photo.on .frame { transform:rotate(-1.2deg); }
   .photo.flash .frame { animation:shutter .45s ease-out; }
   @keyframes shutter { 0% { filter:brightness(2.5); } 100% { filter:none; } }
-  .photo img { display:none; }
-  .photo canvas { display:block; width:100%; height:auto; min-height:0; object-fit:contain; background:#000; }
+  .pic .photo canvas { position:static; display:block; background:#000; }
   .photo .cap { position:absolute; left:10px; right:10px; bottom:30px; padding:26px 12px 10px; font-size:16px; color:#fff; line-height:1.4;
                 text-shadow:0 1px 3px #000; background:linear-gradient(transparent, rgba(0,0,0,.85)); }
   .photo .frame::after { content:""; flex:none; height:30px; }
@@ -151,7 +150,7 @@
     </div>
     <div class="split" id="hsplit"></div>
     <div class="card" style="grid-row:1; grid-column:3">
-      <div class="pic" id="mapbox"><div id="photo" class="photo"><img alt=""><div class="frame"><canvas></canvas><div class="cap"></div></div></div><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
+      <div class="pic" id="mapbox"><div id="photo" class="photo"><div class="frame"><canvas></canvas><div class="cap"></div></div></div><span id="navs" class="ovl" style="left:6px"></span><button id="followm" class="fx ovl" style="right:6px" title="Center on rover: keep the map centred on the rover (dragging the map turns it off)">⌖</button><canvas id="map"></canvas></div>
     </div>
     <div class="split" id="vsplit"></div>
     <div class="card" style="grid-row:3; grid-column:1 / 4">
@@ -331,11 +330,12 @@ function showPhoto(p) {                            // the photo the agent was gi
   if (!p || !p.url || p.t === photoT) return;
   const first = photoT === null; photoT = p.t;
   if (first) return;                                 // not on page load: only new ones
-  const el = $("#photo"), img = el.querySelector("img");
+  const el = $("#photo"), img = new Image();         // a fresh image each time: a reused, hidden <img> gives WebGL a black texture
   img.onload = () => {
     const cv = el.querySelector("canvas");
-    try { if (window.lensPhoto) window.lensPhoto(img, cv); else throw 0; }
-    catch (e) { cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext("2d").drawImage(img, 0, 0); }       // through the same lens as the camera view
+    window.lensPhoto(img, cv);                       // through the same lens as the camera view
+    const W = el.clientWidth - 48, H = el.clientHeight - 68, k = Math.min(W / cv.width, H / cv.height);   // fit inside the frame
+    cv.style.width = Math.round(cv.width * k) + "px"; cv.style.height = Math.round(cv.height * k) + "px";
     el.querySelector(".cap").textContent = "📷 " + p.note;
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("on", "flash");
     clearTimeout(photoTimer); photoTimer = setTimeout(() => el.classList.remove("on"), 4000);
@@ -630,11 +630,7 @@ window.lensPhoto = (img, cv) => {
   lens.r.setSize(img.naturalWidth, img.naturalHeight, false);
   lens.f.fresh = true; lens.f.render(lens.sc, lens.cam);
   cv.width = img.naturalWidth; cv.height = img.naturalHeight;
-  const x = cv.getContext("2d", {willReadFrequently: true});
-  x.drawImage(lens.r.domElement, 0, 0);
-  const d = x.getImageData(0, 0, cv.width, cv.height).data;   // the lens failed (no WebGL context): plain photo
-  let lit = 0; for (let i = 0; i < d.length; i += 4000) lit += d[i] + d[i + 1] + d[i + 2];
-  if (lit < 50) x.drawImage(img, 0, 0);
+  cv.getContext("2d").drawImage(lens.r.domElement, 0, 0);
 };
 const robotCam = new THREE.PerspectiveCamera(75, 4 / 3, 0.05, 20);
 robotCam.up.set(0, 0, 1);
@@ -752,11 +748,15 @@ function placeBubble(th, w, h) {                  // the agent's latest note, fl
   const now = performance.now();
   if (th && th.t !== bubbleT) {
     if (bubbleT !== null) {                       // chat-like: the new thought under the older ones, which fade away
-      for (const o of bubble.children) o.classList.add("old");
-      const m = document.createElement("i"); m.textContent = th.text; bubble.appendChild(m);
-      while (bubble.children.length > 3) bubble.firstChild.remove();
-      setTimeout(() => m.classList.add("gone"), 7000);
-      setTimeout(() => m.remove(), 9600);
+      let m = bubble.lastElementChild;
+      if (m && m.textContent === th.text && !m.classList.contains("gone")) { clearTimeout(m.t1); clearTimeout(m.t2); }   // same thought: keep it
+      else {
+        for (const o of bubble.children) o.classList.add("old");
+        m = document.createElement("i"); m.textContent = th.text; bubble.appendChild(m);
+        while (bubble.children.length > 3) bubble.firstChild.remove();
+      }
+      m.t1 = setTimeout(() => m.classList.add("gone"), 7000);
+      m.t2 = setTimeout(() => m.remove(), 9600);
       bubbleUntil = now + 9600;
     }
     bubbleT = th.t;

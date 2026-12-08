@@ -33,8 +33,8 @@ class RobotSpec:
     max_linear_accel: float = 1.5    # m/s^2  (same for everyone, enforced by the body)
     max_angular_accel: float = 6.0   # rad/s^2
     # camera (pinhole, fixed in the chassis front, looking forward; cannot pan)
-    cam_width: int = 320
-    cam_height: int = 240
+    cam_width: int = 512
+    cam_height: int = 384
     cam_fov_deg: float = 75.0        # vertical field of view
     cam_offset: Tuple[float, float, float] = (0.024, 0.0, CAM_Z)  # from base origin: webcam on top of the lidar
                                                                   #  of the Jetson, ~11 cm above the floor

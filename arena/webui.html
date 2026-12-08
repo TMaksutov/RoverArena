@@ -120,7 +120,7 @@
 
   <section class="view">
     <div class="card wide">
-      <div class="pic" id="cambox"><div class="keypad" id="keypad" title="Drive the rover with the arrow keys"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><div class="empty" id="cammsg">camera appears after Start</div></div>
+      <div class="pic" id="cambox"><span class="ovl" id="camres" style="right:6px" title="Size of the camera image the agent (LLM) receives" hidden></span><div class="keypad" id="keypad" title="Drive the rover with the arrow keys"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><div class="empty" id="cammsg">camera appears after Start</div></div>
     </div>
     <div class="split" id="hsplit"></div>
     <div class="card" style="grid-row:1; grid-column:3">
@@ -606,6 +606,8 @@ function drawRobotCam() {
   const c = sdata && sdata.cam, id = sdata && sdata.robot;
   const p = poses && id !== null && id !== undefined ? poses[String(id)] : null;
   if (!c || !p) return;
+  const cr = document.getElementById("camres"), rt = `LLM image ${c.w}×${c.h}`;
+  if (cr.textContent !== rt) { cr.textContent = rt; cr.hidden = false; }
   const q = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
   const eye = new THREE.Vector3(...c.offset).applyQuaternion(q).add(new THREE.Vector3(p[0], p[1], p[2]));
   const pr = c.pitch_deg * Math.PI / 180;

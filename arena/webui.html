@@ -392,12 +392,16 @@ function draw() {
   const P = (x, y) => [ox + (x - m.origin[0]) / m.res * k, oy + (m.h - (y - m.origin[1]) / m.res) * k];
   g.imageSmoothingEnabled = false;
   g.drawImage(mapImg, ox, oy, m.w * k, m.h * k);
-  if (k >= 3) {                                   // lidar cells as tiles: a 1 px gap between them
-    g.fillStyle = "#000";
-    const x0 = Math.max(0, Math.floor(-ox / k)), x1 = Math.min(m.w, Math.ceil((c.width - ox) / k));
-    const y0 = Math.max(0, Math.floor(-oy / k)), y1 = Math.min(m.h, Math.ceil((c.height - oy) / k));
-    for (let i = x0; i <= x1; i++) g.fillRect(Math.round(ox + i * k), oy + y0 * k, 1, (y1 - y0) * k);
-    for (let j = y0; j <= y1; j++) g.fillRect(ox + x0 * k, Math.round(oy + j * k), (x1 - x0) * k, 1);
+  if (k >= 3 && mapImg.walls) {                   // wall cells as tiles: a 1 px gap around each
+    const x0 = Math.floor(-ox / k), x1 = Math.ceil((c.width - ox) / k), y0 = Math.floor(-oy / k), y1 = Math.ceil((c.height - oy) / k);
+    const W = mapImg.walls, gap = Math.max(1, r);
+    for (let i = 0; i < W.length; i += 2) {
+      const x = W[i], y = W[i + 1];
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const px = Math.round(ox + x * k), py = Math.round(oy + y * k), q = Math.round(ox + (x + 1) * k) - px;
+      g.fillStyle = "#1a222e"; g.fillRect(px, py, q, q);
+      g.fillStyle = "#96e1ff"; g.fillRect(px, py, q - gap, q - gap);
+    }
   }
   g.font = `${12 * r}px system-ui`;
   if (s.gt) {
@@ -585,6 +589,9 @@ function invertMap() {
     px[i] = v[0]; px[i + 1] = v[1]; px[i + 2] = v[2];
   }
   g.putImageData(d, 0, 0);
+  const walls = [];                                    // wall cells, drawn as separate tiles when zoomed in
+  for (let i = 0, n = 0; i < px.length; i += 4, n++) if (px[i] === 150) walls.push(n % c.width, (n / c.width) | 0);
+  c.walls = walls;
   c.complete = true; c.naturalWidth = img.naturalWidth;
   mapImg = c;
   draw();

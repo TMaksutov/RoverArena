@@ -1,10 +1,10 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>RoverArena</title>
 <style>
-body{margin:0;font:14px system-ui,sans-serif;background:#10141a;color:#dde;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr 1fr;height:100vh}
-header{grid-column:1/3;padding:6px 10px;background:#1a212b;display:flex;gap:8px;align-items:center}
+body{margin:0;font:14px system-ui,sans-serif;background:#0b0e13;color:#dde;display:grid;grid-template-columns:1fr 1fr 300px;grid-template-rows:auto 40% 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
+header{grid-column:1/4;padding:6px 10px;background:#1a212b;display:flex;gap:8px;align-items:center}
 select,input,button{background:#232c38;color:#dde;border:1px solid #3a4656;border-radius:4px;padding:4px 8px}
-button{cursor:pointer}.pane{position:relative;border:1px solid #222;overflow:hidden;min-height:0}
+button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-radius:8px;background:#000;overflow:hidden;min-height:0}
 .pane img,.pane canvas{width:100%;height:100%;object-fit:contain;display:block}
 .tag{position:absolute;left:6px;top:4px;font-size:12px;opacity:.7;pointer-events:none}
 #log{overflow:auto;padding:6px;font:12px monospace;white-space:pre-wrap}
@@ -14,12 +14,12 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #222;overflow:hid
  <select id="scene"></select><select id="agent"></select><button id="start">Start</button><button id="stop">Stop</button>
  <input id="chat" placeholder="Write to the robot, Enter to send"><span id="st"></span>
 </header>
-<div class="pane"><img id="view" alt=""><span class="tag">3D view (drag: rotate, wheel: zoom)</span></div>
-<div class="pane"><img id="cam" alt=""><span class="tag">Robot camera</span></div>
-<div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop, arrows = drive</span></div>
-<div class="pane" id="log"></div>
+<div class="pane"><img id="cam" alt=""><span class="tag" style="left:auto;right:8px">Camera view 448×336</span></div>
+<div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop</span></div>
+<div class="pane" id="log" style="grid-column:3;grid-row:2/4;background:#10141a"></div>
+<div class="pane" style="grid-column:1/3"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
 <script>
-const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:90,elevation:-70,distance:20};
+const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-18,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
 (async()=>{const c=await (await fetch('/api/config')).json();
  $('scene').innerHTML=c.scenes.map(s=>`<option>${s}</option>`).join('');
@@ -41,12 +41,12 @@ async function poll(){try{const r=await (await fetch('/api/state?since='+next)).
 const cv=$('map'),ctx=cv.getContext('2d');let M=null;
 function xf(){if(!info||!mapImg.naturalWidth)return null;const w=mapImg.naturalWidth,h=mapImg.naturalHeight,res=info.map_res||0.05;return{w,h}}
 async function mapMeta(){}
-function draw(){const W=cv.clientWidth,H=cv.clientHeight;cv.width=W;cv.height=H;ctx.fillStyle='#10141a';ctx.fillRect(0,0,W,H);
+function draw(){const W=cv.clientWidth,H=cv.clientHeight;cv.width=W;cv.height=H;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
  if(info&&mapImg.naturalWidth&&info.map_origin){const w=mapImg.naturalWidth,h=mapImg.naturalHeight,res=info.map_res;
   const s=Math.min(W/w,H/h),ox=(W-w*s)/2,oy=(H-h*s)/2;M={s,ox,oy,res,x0:info.map_origin[0],y0:info.map_origin[1],h};
-  ctx.drawImage(mapImg,ox,oy,w*s,h*s);
+  ctx.filter='invert(1)';ctx.imageSmoothingEnabled=false;ctx.drawImage(mapImg,ox,oy,w*s,h*s);ctx.filter='none';
   const P=(x,y)=>[ox+(x-M.x0)/res*s,oy+(h-(y-M.y0)/res)*s];
-  if(st){ctx.strokeStyle='#4af';ctx.beginPath();st.visited.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();
+  if(st){ctx.strokeStyle='#e0a030';ctx.beginPath();st.visited.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();
    if(st.ui){ctx.strokeStyle='#fc4';ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke()}
    const q=P(st.pose[0],st.pose[1]);ctx.fillStyle='#f55';ctx.beginPath();ctx.arc(q[0],q[1],6,0,7);ctx.fill();
    ctx.strokeStyle='#fff';ctx.beginPath();ctx.moveTo(...q);ctx.lineTo(q[0]+14*Math.cos(st.pose[2]),q[1]-14*Math.sin(st.pose[2]));ctx.stroke()}}
@@ -63,5 +63,5 @@ setInterval(()=>{if(keys.size)drive()},300);
 let drag=null;$('view').onmousedown=e=>{drag=[e.clientX,e.clientY];e.preventDefault()};
 addEventListener('mouseup',()=>drag=null);
 addEventListener('mousemove',e=>{if(!drag)return;view.azimuth-=(e.clientX-drag[0])*.4;view.elevation=Math.max(-89,Math.min(-5,view.elevation-(e.clientY-drag[1])*.3));drag=[e.clientX,e.clientY];post('/api/view',view)});
-$('view').onwheel=e=>{view.distance=Math.max(1,view.distance*(e.deltaY>0?1.1:.9));post('/api/view',view)};
+$('view').onwheel=e=>{view.distance=Math.max(.5,view.distance*(e.deltaY>0?1.1:.9));post('/api/view',view)};
 </script></body></html>

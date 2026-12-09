@@ -109,9 +109,7 @@ class SimNode(Node):
 
         # renderers (created lazily in the sim thread: OpenGL context)
         self.cam_r = self.view_r = None
-        self.view = {"lookat": [(meta["bounds"][0] + meta["bounds"][2]) / 2, (meta["bounds"][1] + meta["bounds"][3]) / 2, 0.0],
-                     "distance": max(meta["bounds"][2] - meta["bounds"][0], meta["bounds"][3] - meta["bounds"][1]) * 1.1,
-                     "azimuth": 90.0, "elevation": -70.0}
+        self.view = {"azimuth": 0.0, "elevation": -18.0, "distance": 1.3}   # chase camera, offsets from the robot heading
 
         # state
         self.step_i = 0
@@ -209,7 +207,10 @@ class SimNode(Node):
 
     def on_view_cmd(self, m: String):
         try:
-            self.view.update(json.loads(m.data))
+            j = json.loads(m.data)
+            self.view["azimuth"] = float(j.get("azimuth", self.view["azimuth"])) % 360
+            self.view["elevation"] = max(-89.0, min(-3.0, float(j.get("elevation", self.view["elevation"]))))
+            self.view["distance"] = max(0.5, min(15.0, float(j.get("distance", self.view["distance"]))))
         except ValueError:
             pass
 
@@ -314,6 +315,20 @@ class SimNode(Node):
             if k % 5 == 0 and not self.bump:
                 self.bump = self.touching()
         self.sim_time += n * self.dt
+        self.spin_wheels(n * self.dt)
+
+    def spin_wheels(self, dt):
+        """Wheels are for looks: turn them by the distance each side travels."""
+        nw = self.model.nq - 3
+        if nw <= 0:
+            return
+        v, w = self.cmd
+        if not hasattr(self, "wheel_ang"):
+            self.wheel_ang = np.zeros(nw)
+            self.wheel_side = np.array([1.0 if self.model.body_pos[self.model.joint(f"wheel{i}").bodyid[0]][1] > 0 else -1.0
+                                        for i in range(nw)])
+        self.wheel_ang += (v - w * 0.0627 * self.wheel_side) / 0.04 * dt
+        self.data.qpos[3:3 + nw] = self.wheel_ang
 
     def touching(self) -> bool:
         d, rg = self.data, self.rover_geoms
@@ -360,10 +375,12 @@ class SimNode(Node):
         if self.view_r is None:
             self.view_r = mujoco.Renderer(self.model, 480, 720)
         v = self.view
+        x, y, yaw = self.pose()
         cam = mujoco.MjvCamera()
         cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-        cam.lookat[:] = v["lookat"]
-        cam.distance, cam.azimuth, cam.elevation = v["distance"], v["azimuth"], v["elevation"]
+        cam.lookat[:] = [x, y, 0.12]
+        cam.distance, cam.elevation = v["distance"], v["elevation"]
+        cam.azimuth = math.degrees(yaw) + v["azimuth"]
         opt = mujoco.MjvOption()
         opt.geomgroup[:] = 0
         opt.geomgroup[1] = opt.geomgroup[2] = 1

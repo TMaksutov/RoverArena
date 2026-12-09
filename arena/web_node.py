@@ -11,6 +11,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -86,7 +87,7 @@ class Web(Node):
     def _read(self, p, tag):
         for line in p.stdout:
             line = line.rstrip()
-            if line:
+            if line and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
                 self.add("tool" if "tool @" in line else "sys", line if tag == "sim" else f"[{tag}] {line}")
 
     def stop(self):

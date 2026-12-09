@@ -51,7 +51,7 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;cv.width=W;cv.height=H;
   const s=Math.min(W/w,H/h),ox=(W-w*s)/2,oy=(H-h*s)/2;M={s,ox,oy,res,x0:info.map_origin[0],y0:info.map_origin[1],h};
   ctx.filter='invert(1)';ctx.imageSmoothingEnabled=false;ctx.drawImage(mapImg,ox,oy,w*s,h*s);ctx.filter='none';
   const P=(x,y)=>[ox+(x-M.x0)/res*s,oy+(h-(y-M.y0)/res)*s];
-  if(st){ctx.strokeStyle='#e0a030';ctx.beginPath();st.visited.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();
+  if(st){const V=st.visited,n=V.length;ctx.lineWidth=2;ctx.lineCap='round';for(let i=1;i<n;i++){const a=Math.max(0,1-(n-1-i)/150);if(a<.03)continue;const p=P(V[i-1][0],V[i-1][1]),q=P(V[i][0],V[i][1]);ctx.strokeStyle='rgba(224,160,48,'+a.toFixed(2)+')';ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke()}ctx.lineWidth=1;
    if(st.ui){ctx.strokeStyle='#fc4';ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke()}
    const q=P(st.pose[0],st.pose[1]);ctx.fillStyle='#f55';ctx.beginPath();ctx.arc(q[0],q[1],6,0,7);ctx.fill();
    ctx.strokeStyle='#fff';ctx.beginPath();ctx.moveTo(...q);ctx.lineTo(q[0]+14*Math.cos(st.pose[2]),q[1]-14*Math.sin(st.pose[2]));ctx.stroke()}}

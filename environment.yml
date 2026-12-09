@@ -1,12 +1,16 @@
-# conda-forge environment (optional: requirements.txt with pip works too).
-#   micromamba create -p .venv -f environment.yml
+# ROS 2 Humble (RoboStack) + MuJoCo on Windows. Created by setup.bat:
+#   tools\micromamba.exe create -y -p C:\r4 -f environment.yml
 name: roverarena
-channels: [conda-forge]
+channels: [conda-forge, robostack-humble]
 dependencies:
-  - python=3.12
+  - python=3.11
+  - ros-humble-desktop-full
+  - ros-humble-tf2-ros
   - numpy
+  - scipy
   - pillow
-  - websockets
+  - trimesh
   - pip
   - pip:
-      - playwright      # robot cameras (uses the installed Chrome/Edge)
+      - mujoco
+      - requests

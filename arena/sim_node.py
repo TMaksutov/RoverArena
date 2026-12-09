@@ -172,7 +172,8 @@ class SimNode(Node):
                      "camera": {"width": CAM_W, "height": CAM_H, "fov_deg": CAM_FOV, "hfov_deg": round(hfov, 1)},
                      "max_linear": MAX_LINEAR, "max_angular": MAX_ANGULAR, "mode": "realtime",
                      "map_dir": self.map_dir, "go_to": True, "seed": self.a.seed, "task": self.task,
-                     "scene": self.meta["name"], "run_dir": self.run_dir}
+                     "scene": self.meta["name"], "run_dir": self.run_dir,
+                     "map_res": m.res, "map_origin": [float(m.origin[0]), float(m.origin[1])]}
         self.pub_info.publish(jstr(self.info))
 
     # ------------------------------------------------------------------ inputs

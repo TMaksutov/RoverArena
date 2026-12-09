@@ -1,0 +1,216 @@
+"""
+Web UI as a ROS 2 node:  python -m arena.web_node   ->  http://localhost:8080
+
+Pick a scene and an agent, press Start (this launches arena.sim_node and arena.agent_node as processes), then chat,
+click the map to send the robot (right click stops), drive with the arrow keys. The page only talks to ROS topics
+through this node: /arena/state, /arena/info, /arena/live/view, /arena/live/camera, /map in;
+/arena/chat, /arena/ui, /cmd_vel, /arena/view_cmd out.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import CompressedImage
+from std_msgs.msg import String
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webui.html")
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+
+
+class Web(Node):
+    def __init__(self):
+        super().__init__("arena_web")
+        self.info = self.state = None
+        self.jpg = {"view": None, "cam": None}
+        self.events, self.procs, self.run_dir = [], [], None
+        self.lock = threading.Lock()
+        self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
+        self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
+        self.pub_vel = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.pub_view = self.create_publisher(String, "/arena/view_cmd", 10)
+        self.create_subscription(String, "/arena/info", self.on_info, LATCHED)
+        self.create_subscription(String, "/arena/state", self.on_state, 5)
+        self.create_subscription(CompressedImage, "/arena/live/view", lambda m: self.jpg.__setitem__("view", bytes(m.data)), 2)
+        self.create_subscription(CompressedImage, "/arena/live/camera", lambda m: self.jpg.__setitem__("cam", bytes(m.data)), 2)
+
+    def on_info(self, m):
+        self.info = json.loads(m.data)
+
+    def on_state(self, m):
+        s = json.loads(m.data)
+        with self.lock:
+            for h in s.get("human", []):
+                pass
+            self.state = s
+
+    def add(self, kind, text):
+        with self.lock:
+            self.events.append({"i": len(self.events), "kind": kind, "text": text})
+
+    def start(self, req):
+        self.stop()
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+        scene = req.get("scene") or "build/scenes/office"
+        sim = [sys.executable, "-m", "arena.sim_node", "--scene", scene]
+        if req.get("spawn"):
+            sim += ["--spawn", req["spawn"]]
+        if req.get("text"):
+            sim += ["--task", req["text"]]
+        self.events, self.info, self.state = [], None, None
+        self.procs = [self._spawn(sim, env, "sim")]
+        agent = req.get("agent")
+        if agent:
+            time.sleep(1.5)
+            self.procs.append(self._spawn([sys.executable, "-m", "arena.agent_node", agent], env, "agent"))
+        self.add("sys", f"--- started {scene} with {agent or 'no agent'}")
+
+    def _spawn(self, cmd, env, tag):
+        p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        threading.Thread(target=self._read, args=(p, tag), daemon=True).start()
+        return p
+
+    def _read(self, p, tag):
+        for line in p.stdout:
+            line = line.rstrip()
+            if line:
+                self.add("tool" if "tool @" in line else "sys", line if tag == "sim" else f"[{tag}] {line}")
+
+    def stop(self):
+        for p in self.procs:
+            if p.poll() is None:
+                subprocess.call(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) \
+                    if os.name == "nt" else p.kill()
+        if self.procs:
+            self.add("sys", "--- stopped")
+        self.procs = []
+
+    def running(self):
+        return any(p.poll() is None for p in self.procs)
+
+
+def scenes():
+    return sorted(os.path.relpath(os.path.dirname(p), ROOT).replace(os.sep, "/")
+                  for p in glob.glob(os.path.join(ROOT, "build", "scenes", "*", "scene.xml")))
+
+
+def agents():
+    return sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "agents", "*", "agent.py")))
+
+
+def make_handler(node: Web):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, body, ctype="application/json", code=200):
+            if not isinstance(body, bytes):
+                body = (json.dumps(body) if not isinstance(body, str) else body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def mjpeg(self, key):
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
+            self.end_headers()
+            last = None
+            try:
+                while True:
+                    j = node.jpg[key]
+                    if j is not None and j is not last:
+                        last = j
+                        self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(j) + j + b"\r\n")
+                    time.sleep(0.03)
+            except (ConnectionError, OSError):
+                return
+
+        def do_GET(self):
+            p, _, q = self.path.partition("?")
+            if p in ("/", "/index.html"):
+                return self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
+            if p == "/api/config":
+                return self.send({"scenes": scenes(), "agents": agents()})
+            if p == "/api/state":
+                since = int(q.split("since=")[1]) if "since=" in q else 0
+                with node.lock:
+                    return self.send({"running": node.running(), "info": node.info, "state": node.state,
+                                      "events": node.events[since:], "next": len(node.events)})
+            if p == "/stream/view":
+                return self.mjpeg("view")
+            if p == "/stream/cam":
+                return self.mjpeg("cam")
+            if p == "/map.png" and node.info:
+                f = os.path.join(node.info["map_dir"], "map.png")
+                if os.path.isfile(f):
+                    return self.send(open(f, "rb").read(), "image/png")
+            self.send("not found", "text/plain", 404)
+
+        def do_POST(self):
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            except ValueError:
+                req = {}
+            try:
+                if self.path == "/api/start":
+                    node.start(req)
+                elif self.path == "/api/stop":
+                    node.stop()
+                elif self.path == "/api/chat" and (req.get("text") or "").strip():
+                    node.add("you", req["text"])
+                    node.pub_chat.publish(String(data=req["text"].strip()[:1000]))
+                elif self.path == "/api/goto":
+                    node.pub_ui.publish(String(data=json.dumps({"goto": [float(req["x"]), float(req["y"])]})))
+                elif self.path == "/api/halt":
+                    node.pub_ui.publish(String(data=json.dumps({"halt": 1})))
+                elif self.path == "/api/drive":
+                    t = Twist()
+                    t.linear.x, t.angular.z = float(req.get("lin", 0)), float(req.get("ang", 0))
+                    node.pub_vel.publish(t)
+                elif self.path == "/api/view":
+                    node.pub_view.publish(String(data=json.dumps(req)))
+                else:
+                    return self.send({"error": "unknown"}, code=404)
+            except (KeyError, TypeError, ValueError):
+                return self.send({"error": "bad request"}, code=400)
+            self.send({"ok": True})
+    return H
+
+
+def main():
+    rclpy.init()
+    node = Web()
+    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+    port = int(os.environ.get("ARENA_UI_PORT", "8080"))
+    ThreadingHTTPServer.daemon_threads = True
+    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(node))
+    url = f"http://localhost:{port}"
+    print(f"RoverArena UI: {url}  (close this window to stop)", flush=True)
+    if "--no-browser" not in sys.argv:
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.stop()
+
+
+if __name__ == "__main__":
+    main()

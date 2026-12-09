@@ -1,21 +1,9 @@
 @echo off
-REM RoverArena sandbox: map, agent, chat, camera, 3D view, logs.
-REM Opens http://localhost:8080 in the browser. Close this window to stop.
+REM RoverArena (ROS 2 + MuJoCo) web UI: http://localhost:8080. Close this window to stop.
 cd /d "%~dp0"
 set PYTHONIOENCODING=utf-8
-if exist ".venv\Scripts\python.exe" goto :pip
-if exist ".venv\python.exe" goto :conda
-echo No .venv yet: run setup.bat first.
-pause
-exit /b 1
-
-:pip
-".venv\Scripts\python.exe" -m arena.webui
-goto :end
-
-:conda
-set "PATH=%~dp0.venv\Library\bin;%PATH%"
-".venv\python.exe" -m arena.webui
-
-:end
+set "MAMBA_ROOT_PREFIX=C:\n"
+if not exist "C:\r4\python.exe" (echo No ROS env yet: run setup.bat first. & pause & exit /b 1)
+if not exist "build\scenes\office\scene.xml" call tools\micromamba.exe run -p C:\r4 python tools\convert_all.py
+tools\micromamba.exe run -p C:\r4 python -m arena.web_node
 if errorlevel 1 pause

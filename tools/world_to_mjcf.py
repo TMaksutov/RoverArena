@@ -131,18 +131,25 @@ def visual_geoms(pkg, shapes):
             out.append(f'<geom type="mesh" mesh="{mn}" pos="{pos}" quat="{quat}" '
                        f'material="{pkg.material(("t", tex), rgba, tex)}" {common}/>')
         elif g == "file":
-            out += file_geoms(pkg, local_path(s["url"]), s.get("scale", [1, 1, 1]), pos, quat, common)
+            out += file_geoms(pkg, local_path(s["url"]), s.get("scale", [1, 1, 1]), pos, quat, common, s.get("drop") or (),
+                              s.get("orn", (0, 0, 0, 1)), s.get("pos", (0, 0, 0)))
     return out
 
 
-def file_geoms(pkg, path, scale, pos, quat, common):
+def file_geoms(pkg, path, scale, pos, quat, common, drop=(), orn=(0, 0, 0, 1), opos=(0, 0, 0)):
     import trimesh
     sc = trimesh.load(path, force="scene")
+    R = trimesh.transformations.quaternion_matrix([orn[3], orn[0], orn[1], orn[2]])[:3, :3]
     out = []
     for geom in sc.dump():
-        if not hasattr(geom, "faces") or len(geom.faces) == 0:
+        if not hasattr(geom, "faces") or len(geom.faces) == 0 or geom.metadata.get("name") in drop:
             continue
         V = np.asarray(geom.vertices, float) * np.asarray(scale, float)
+        W = V @ R.T
+        z = W[:, 2] + opos[2]
+        ext = W.max(0) - W.min(0)
+        if z.max() < 0.015 and ext[0] * ext[1] < 15.0:      # a rug or mat lying on the floor: lift it 5 mm, or
+            V = (W + [0, 0, 0.005]) @ R                     # it flickers against the floor (same height, z-fighting)
         F = np.asarray(geom.faces, np.int64)
         vis, tex_png, rgba, UV = geom.visual, None, [0.8, 0.8, 0.8, 1], None
         mat = getattr(vis, "material", None)
@@ -328,26 +335,24 @@ def room_lamps(xml_path, rm):
 # Real household things (Poly Haven, CC0, assets/objects/<id>/<id>.gltf). Masses are real ones; the floor resists
 # each with Coulomb friction mu*m*g (joint frictionloss, gravity is off in the sim), so the rover (drive force 14 N)
 # shoves a duck or a ball easily, a chair slowly and cannot move a full crate or toolbox.
-#        id                          parts kept     scale  kg    shape
-OBJECTS = [("cardboard_box_01",          "",            1.0, 0.8,  "hull"),
-           ("wooden_crate_01",           "",            1.0, 6.0,  "hull"),
-           ("plastic_crate_01",          "",            1.0, 1.0,  "hull"),
-           ("plastic_monobloc_chair_01", "",            1.0, 2.5,  "hull"),
-           ("painted_wooden_chair_01",   "",            1.0, 4.0,  "hull"),
-           ("wooden_stool_01",           "",            1.0, 2.0,  "hull"),
-           ("metal_stool_01",            "",            1.0, 3.5,  "hull"),
-           ("folding_wooden_stool",      "",            1.0, 2.0,  "hull"),
-           ("football",                  "football_inflated", 1.0, 0.43, "ball"),
-           ("baseball_01",               "",            1.0, 0.15, "ball"),
-           ("rubber_duck_toy",           "",            0.4, 0.1,  "hull"),
-           ("carved_wooden_elephant",    "",            1.0, 0.3,  "hull"),
-           ("wicker_basket_01",          "",            1.0, 0.6,  "hull"),
-           ("wooden_bucket_01",          "",            1.0, 1.5,  "hull"),
-           ("planter_pot_clay",          "",            1.0, 2.5,  "hull"),
-           ("potted_plant_01",           "",            1.0, 5.0,  "hull"),
-           ("vintage_suitcase",          "vintage_suitcase_01", 1.0, 3.0, "hull"),
-           ("metal_toolbox",             "",            1.0, 5.0,  "hull"),
-           ("throw_pillows_01",          "throw_pillows_01_pillow01", 1.0, 0.4, "hull")]
+#        id                          parts kept     scale  kg    shape   room (scene rooms; "a|b" = a, else b)
+OBJECTS = [("cardboard_box_01",          "",            1.0, 0.8,  "hull", "hallway"        ),
+           ("wooden_crate_01",           "",            1.0, 6.0,  "hull", "kitchen"        ),
+           ("plastic_crate_01",          "",            1.0, 1.0,  "hull", "hallway"        ),
+           ("plastic_monobloc_chair_01", "",            1.0, 2.5,  "hull", "dining_room"    ),
+           ("painted_wooden_chair_01",   "",            1.0, 4.0,  "hull", "dining_room|living_room|bedroom_4"),
+           ("wooden_stool_01",           "",            1.0, 2.0,  "hull", "kitchen"        ),
+           ("folding_wooden_stool",      "",            1.0, 2.0,  "hull", "bathroom"       ),
+           ("football",                  "football_inflated", 1.0, 0.43, "ball", "kids_room"      ),
+           ("baseball_01",               "",            1.0, 0.15, "ball", "kids_room"      ),
+           ("rubber_duck_toy",           "",            0.4, 0.1,  "hull", "kids_room"      ),
+           ("carved_wooden_elephant",    "",            1.0, 0.3,  "hull", "living_room"    ),
+           ("wicker_basket_01",          "",            1.0, 0.6,  "hull", "master_bedroom" ),
+           ("planter_pot_clay",          "",            1.0, 2.5,  "hull", "living_room"    ),
+           ("potted_plant_01",           "",            1.0, 5.0,  "hull", "hallway"        ),
+           ("vintage_suitcase",          "vintage_suitcase_01", 1.0, 3.0, "hull", "guest_bedroom|bedroom_4|bedroom_2|hallway"),
+           ("metal_toolbox",             "",            1.0, 5.0,  "hull", "hallway"        ),
+           ("throw_pillows_01",          "throw_pillows_01_pillow01", 1.0, 0.4, "hull", "master_bedroom|bedroom_3|bedroom_2|guest_bedroom")]
 FLOOR_MU = 0.4
 
 
@@ -384,31 +389,75 @@ def object_parts(pkg, oid, keep, scale):
 
 
 def house_objects(pkg, rm, info):
-    """One of each object, only on open floor the rover can reach from its spawn, apart from each other."""
+    """One of each object in the room it belongs to (scene rooms), on open floor the rover can reach from a spawn,
+    apart from each other and out of the rover's first path. An object never blocks a passage: the rover can
+    drive around it (room for the rover between it and walls / other objects) and every place stays reachable."""
     from scipy import ndimage
     free = rm.known.astype(bool) & ~rm.occ.astype(bool)
     clear = ndimage.distance_transform_edt(free) * rm.res
     lab, _ = ndimage.label(clear > 0.2)
-    sp = [(v.x, v.y) for v in info.spawn_points.values()]
+    sp = [(v.x, v.y, v.yaw) for v in info.spawn_points.values()]
     cell = lambda x, y: (int((y - rm.origin[1]) / rm.res), int((x - rm.origin[0]) / rm.res))
-    reach = np.isin(lab, [lab[cell(x, y)] for x, y in sp if lab[cell(x, y)] > 0])
+    reach = np.isin(lab, [lab[cell(x, y)] for x, y, _ in sp if lab[cell(x, y)] > 0])
+    H, W = free.shape
+    yy, xx = rm.origin[1] + (np.arange(H) + 0.5) * rm.res, rm.origin[0] + (np.arange(W) + 0.5) * rm.res
+
+    def in_room(name):
+        m = np.zeros_like(free)
+        boxes = (info.rooms or {}).get(name)
+        if boxes is None:                                      # a scene without that room: anywhere
+            return ~m
+        boxes = [boxes] if isinstance(boxes[0], (int, float)) else boxes
+        for x0, y0, x1, y1 in boxes:
+            m |= ((yy >= y0) & (yy <= y1))[:, None] & ((xx >= x0) & (xx <= x1))[None, :]
+        return m
+
+    def out_of_the_way(x, y):        # 1.2 m from a spawn, 2.5 m if it is ahead of the rover (its first path)
+        for a, b, yaw in sp:
+            d = math.hypot(x - a, y - b)
+            ahead = math.cos(math.atan2(y - b, x - a) - yaw) > 0.8
+            if d < 1.2 or (ahead and d < 2.5):
+                return False
+        return True
+
+    seeds = [cell(x, y) for x, y, _ in sp]
+    nav = reach.copy()                                         # where the rover's centre can be, objects included
+
+    def keeps_passages(x, y, rad):
+        disk = ((yy[:, None] - y) ** 2 + (xx[None, :] - x) ** 2) < (rad + 0.25) ** 2
+        rest = nav & ~disk
+        lab2, _ = ndimage.label(rest)
+        keep = np.isin(lab2, [lab2[c] for c in seeds if lab2[c] > 0])
+        return int(rest.sum() - keep.sum()) < 20, disk       # nothing but a few cells cut off
+
     rng = np.random.default_rng(11)
-    placed, out = list(sp), []
-    for n, (oid, keep, scale, kg, shape) in enumerate(OBJECTS):
+    placed, out = [], []                                       # (x, y, radius)
+    for n, (oid, keep, scale, kg, shape, room) in enumerate(OBJECTS):
         if not os.path.exists(os.path.join(ROOT, "assets", "objects", oid)):
             continue
         geoms, V = object_parts(pkg, oid, keep, scale)
         rad = float(np.hypot(V[:, 0], V[:, 1]).max())
-        cand = np.argwhere(reach & (clear > rad + 0.25))
-        for _ in range(400):
-            j, i = cand[rng.integers(len(cand))]
-            x, y = rm.origin[0] + (i + 0.5) * rm.res, rm.origin[1] + (j + 0.5) * rm.res
-            if all(math.hypot(x - a, y - b) > max(1.2, rad + 0.9) for a, b in placed) and                     all(math.hypot(x - a, y - b) > 2.5 for a, b in sp):          # never in the rover's first path
+        spot = None
+        names = [nm for nm in room.split("|") if nm in (info.rooms or {})] or ["*"]
+        for name, margin in [(nm, mg) for nm in names           # "a|b": room a, else room b
+                             for mg in (0.55, 0.45, 0.3, 0.15)]:     # 0.45: room for the rover on every side, with margin
+            cand = np.argwhere(nav & in_room(name) & (clear > rad + margin))
+            for _ in range(300 if len(cand) else 0):
+                j, i = cand[rng.integers(len(cand))]
+                x, y = float(xx[i]), float(yy[j])
+                if all(math.hypot(x - a, y - b) > rad + r + 0.45 for a, b, r in placed) and out_of_the_way(x, y):
+                    ok, disk = keeps_passages(x, y, rad)
+                    if ok:
+                        spot = (x, y)
+                        nav &= ~disk
+                        break
+            if spot:
                 break
-        else:
-            print("no room for", oid)
+        if spot is None:
+            print(f"no room for {oid} in {room}")
             continue
-        placed.append((x, y))
+        x, y = spot
+        placed.append((x, y, rad))
         fl = FLOOR_MU * kg * 9.81
         yaw = rng.uniform(-math.pi, math.pi)
         vis = "".join(geoms)

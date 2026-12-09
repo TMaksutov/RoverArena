@@ -19,7 +19,7 @@ In the UI:
 - **3D view**: drag to orbit, mouse wheel to zoom.
 - **Chat**: the box under the left log.
 
-Blue dots on the map are lidar hits on movable objects the rover can currently see.
+Blue dots on the map are lidar hits on movable objects the rover can currently see; `go_to` drives around them.
 
 Rebuild the scenes after changing the converter or the rover:
 

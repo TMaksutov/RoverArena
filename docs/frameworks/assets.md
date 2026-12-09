@@ -28,15 +28,24 @@ The `world.py` and `scenes/` modules are used only by this offline converter.
   `gltf → 1k → gltf` plus its `include` map (the .bin buffer and textures). `get_objects.py` accepts only URLs on
   `dl.polyhaven.org` and relative paths without `..`.
 - Docs: https://github.com/Poly-Haven/Public-API
-- The objects list lives in `OBJECTS` in `tools/world_to_mjcf.py`: `(id, node-name prefix, scale, kg, "hull"|"ball")`.
+- The objects list lives in `OBJECTS` in `tools/world_to_mjcf.py`: `(id, node-name prefix, scale, kg, "hull"|"ball", room)`.
+  `room` is a name from the scene's `rooms` (`"a|b"`: room a, else room b); a scene without that room places it anywhere.
   The prefix picks one model out of a set file (for example a single pillow from `throw_pillows_01`).
 
 ## glTF → MJCF (`object_parts`)
 
 - glTF is **y-up**, MuJoCo is **z-up**: vertices map as `(x, y, z) → (x, −z, y)`.
 - Each object is centred, set on z = 0 and scaled, then written as `.obj` mesh assets plus PNG textures
-  (`textures/obj_<id>_<n>.png`). It is placed only in the floor area reachable from spawn, with clearance,
-  at least 2.5 m from spawn points, with seed 11.
+  (`textures/obj_<id>_<n>.png`). It is placed (seed 11) in its room, on floor reachable from a spawn point,
+  away from walls and other objects so the rover can drive around it, never where it would cut off part of the
+  house, at least 1.2 m from spawn points and 2.5 m from the area in front of one.
+
+## Scene source options (`assets/scans/<name>/map.json`, `"scene"`)
+
+- `rooms`: `{"kitchen": [x0, y0, x1, y1], "hallway": [[...], [...]]}` in world metres. Read off a top-down render;
+  goes into `scene.json` as ground truth and decides where objects go. Only the long house has them so far.
+- `drop_meshes`: glTF mesh names left out of the visuals (the long house drops a purple rug that flickered).
+- Flat floor decals (rugs, mats under 1.5 cm and 15 m²) are lifted 5 mm so they do not z-fight with the floor.
 
 ## trimesh
 

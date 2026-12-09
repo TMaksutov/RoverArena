@@ -2,8 +2,9 @@
 Optional helper for brains: Action(go_to=[x, y]) drives the robot to a point of the map.
 
 A built-in A* planner works on the same occupancy map the brain received (arena/mapdata.py),
-pooled to 0.1 m cells and grown by the robot's radius (paths keep an extra SAFETY margin from walls
-where there is room for it). It follows the path and reports in
+pooled to 0.1 m cells and grown by CLEARANCE (paths keep an extra SAFETY margin from walls where there
+is room for it). Movable objects the rover sees are avoided too (Planner.set_seen), but never trap it:
+if they close the only way, it plans as if they were not there. It follows the path and reports in
 obs.nav: {"state": "driving" | "reached" | "blocked" | "idle", "target": [x, y],
 "remaining_m": ..., "text": "..."}. Any non-zero linear / angular command drives by hand and
 cancels go_to; go_to="stop" stops.
@@ -16,10 +17,12 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from .mapdata import ROBOT_RADIUS, RawMap
+from .mapdata import RawMap
 
 SQ2 = math.sqrt(2.0)
+CLEARANCE = 0.15    # the rover's collision box is 0.19 x 0.17 m: 0.13 m from its centre to a corner, + 2 cm
 SAFETY = 0.15       # extra distance from walls and door frames when planning, m
+SEEN_FOR = 15.0     # a movable object the rover saw stays an obstacle this long (s) after it was last seen
 NEIGH = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
          (1, 1, SQ2), (1, -1, SQ2), (-1, 1, SQ2), (-1, -1, SQ2)]
 
@@ -43,7 +46,7 @@ def _dilate(g: np.ndarray, n: int) -> np.ndarray:
 class Planner:
     """Planning grid shared by all robots of a run."""
 
-    def __init__(self, raw: RawMap, res: float = 0.1, clearance: float = ROBOT_RADIUS):
+    def __init__(self, raw: RawMap, res: float = 0.1, clearance: float = CLEARANCE):
         k = max(1, int(round(res / raw.res)))
         h, w = raw.occ.shape
         H, W = (h + k - 1) // k, (w + k - 1) // k
@@ -51,10 +54,41 @@ class Planner:
         pad[:h, :w] = raw.occ
         blocked = pad.reshape(H, k, W, k).any(axis=(1, 3))
         self.res, self.origin = raw.res * k, raw.origin
-        self.tight = _dilate(blocked, max(1, int(math.ceil(clearance / self.res))))
-        self.safe = _dilate(self.tight, max(1, int(round(SAFETY / self.res))))
+        self.n_tight = max(1, int(math.ceil(clearance / self.res)))
+        self.n_safe = max(1, int(round(SAFETY / self.res)))
+        self.tight0 = _dilate(blocked, self.n_tight)
+        self.safe0 = _dilate(self.tight0, self.n_safe)
+        self.tight, self.safe = self.tight0, self.safe0
         self.grid = self.tight
         self.h, self.w = self.grid.shape
+        self.seen = {}                 # cell of a seen movable object -> time it was last seen
+        self.dyn = np.zeros_like(self.tight0)
+        self.version = 0               # changes when the seen obstacles change
+
+    def set_seen(self, points, now: float) -> bool:
+        """Movable objects the rover sees (scan hits [[x, y], ...]) block planning for SEEN_FOR seconds.
+        True when the set of blocked cells changed."""
+        for x, y in points:
+            self.seen[self.cell(x, y)] = now
+        old = len(self.seen)
+        self.seen = {c: t for c, t in self.seen.items() if now - t < SEEN_FOR}
+        cells = set(self.seen)
+        if cells == getattr(self, "_cells", set()):
+            return False
+        self._cells = cells
+        dyn = np.zeros_like(self.tight0)
+        for i, j in cells:
+            dyn[j, i] = True
+        self.dyn = _dilate(dyn, self.n_tight) if cells else dyn
+        self.tight = self.tight0 | self.dyn
+        self.safe = self.safe0 | (_dilate(self.dyn, self.n_safe) if cells else self.dyn)
+        self.grid = self.tight
+        self.version += 1
+        return True
+
+    def path_blocked(self, pts) -> bool:
+        """True if a planned path runs into a seen object."""
+        return any(self.dyn[c[1], c[0]] for c in (self.cell(x, y) for x, y in pts))
 
     def cell(self, x, y):
         return (min(self.w - 1, max(0, int((x - self.origin[0]) / self.res))),
@@ -118,11 +152,12 @@ class Planner:
         return True
 
     def path(self, start_xy, goal_cell) -> Optional[List[Tuple[float, float]]]:
-        """Plan on the safe grid (away from walls); fall back to the tight one in narrow places."""
-        for grid in (self.safe, self.tight):
+        """Plan on the safe grid (away from walls); fall back to the tight one in narrow places, and if seen
+        objects close the only way, plan as if they were not there (the rover may then nudge one aside)."""
+        for grid in (self.safe, self.tight, self.tight0):
             self.grid = grid
             s = self.nearest_free(self.cell(*start_xy), max_r=4 if grid is self.safe else 15)
-            g = goal_cell if grid is self.tight else self.nearest_free(goal_cell, max_r=3)
+            g = self.nearest_free(goal_cell, max_r=3 if grid is self.safe else 6)   # an object may sit on the goal
             cells = self.astar(s, g) if s is not None and g is not None else None
             if cells is not None:
                 break
@@ -259,6 +294,8 @@ class Navigator:
             return
         self.path, self.state = path, "driving"
         self._best, self._since = 1e9, 0
+        self._ver = self.pl.version
+        self.end_xy = path[-1]
 
     def _no_progress(self, rem: float, ticks: int = 20) -> bool:
         """True after ~ticks control ticks without getting closer (robot pushed against something)."""
@@ -307,12 +344,23 @@ class Navigator:
                     return 0.0, 0.0
             return -0.15, 0.0
         x, y, yaw = pose
+        if self._ver != self.pl.version:               # new objects seen: go around them if they are in the way
+            self._ver = self.pl.version
+            if self.pl.path_blocked(self.path[3:40]):  # (not the first steps: the rover may be next to one)
+                self._plan(pose)
+                if self.state != "driving":
+                    return 0.0, 0.0
         while len(self.path) > 1 and math.hypot(self.path[0][0] - x, self.path[0][1] - y) < 0.25:
             self.path.pop(0)
         gx, gy = self.goal_xy
         if math.hypot(gx - x, gy - y) < 0.15:
             self.state, self.path, self.remaining = "reached", [], 0.0
             self.text = f"reached {self.target}"
+            return 0.0, 0.0
+        gi, gj = self.goal_cell
+        if self.pl.dyn[gj, gi] and math.hypot(self.end_xy[0] - x, self.end_xy[1] - y) < 0.15:
+            self.state, self.path, self.remaining = "reached", [], 0.0
+            self.text = f"reached the closest free spot to {self.target}: an object is in the way"
             return 0.0, 0.0
         rem, cur = 0.0, (x, y)
         for q in self.path:

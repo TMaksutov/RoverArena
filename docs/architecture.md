@@ -16,7 +16,10 @@ Each 0.1 s control tick:
 
 1. Handle ROS callbacks: actions, chat, UI clicks, view commands.
 2. `control_tick`: take a photo if one was asked for, answer pixel queries, build and publish `/arena/state`,
-   `/odom` and `/tf`, write `log.jsonl`, and step the `go_to` navigator (`arena/navmap.py`).
+   `/odom` and `/tf`, write `log.jsonl`, and step the `go_to` navigator (`arena/navmap.py`). While `go_to` drives (or the web map is open) the same
+   lidar scan feeds the planner: cells near a seen movable object are blocked for 15 s and the path is replanned
+   around them; if objects close the only way, it plans as if they were not there. Planning clearance is the
+   rover's real size (0.15 m from its centre) plus a preferred 0.15 m from walls.
 3. Three slices of physics (25 × 4 ms steps in all). After each slice the live pictures are rendered, but only
    if the sim is not behind the wall clock. Physics is never skipped, pictures are.
 

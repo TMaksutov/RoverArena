@@ -56,7 +56,8 @@ class MeshScene(Scene):
                  spawn_points: Optional[Dict[str, Sequence[float]]] = None, add_floor: bool = True,
                  bounds: Optional[Sequence[float]] = None, floor_visible: bool = True,
                  name: Optional[str] = None, collision_floor_cut: Optional[float] = None,
-                 tilt_deg: Optional[Sequence[float]] = None, **_):
+                 tilt_deg: Optional[Sequence[float]] = None, rooms: Optional[dict] = None,
+                 drop_meshes: Optional[Sequence[str]] = None, **_):
         self.visual = _resolve(visual)
         self.collision = _resolve(collision) if collision else self.visual
         if not url(self.visual):
@@ -71,6 +72,8 @@ class MeshScene(Scene):
         self.spawn = spawn_points or {"start": [0, 0, 0]}
         self.bounds = tuple(bounds) if bounds else (-10, -10, 10, 10)
         self.floor_cut = float(collision_floor_cut or 0.0)
+        self.drop_meshes = list(drop_meshes or [])   # glTF mesh names left out of the visuals
+        self.rooms = dict(rooms or {})       # name -> [x0, y0, x1, y1] or a list of such boxes
 
     def build(self, world: World) -> SceneInfo:
         if self.floor_visible:
@@ -83,9 +86,9 @@ class MeshScene(Scene):
         F = F[keep]
         world.floor_cut = max(world.floor_cut, self.floor_cut)
         world.add([{"g": "file", "url": url(self.visual), "scale": [self.scale] * 3, "pos": [0, 0, 0],
-                    "orn": [0, 0, 0, 1], "rgba": [1, 1, 1, 1]}],
+                    "orn": [0, 0, 0, 1], "rgba": [1, 1, 1, 1], "drop": self.drop_meshes}],
                   [{"g": "tris", "V": V.astype(np.float32), "F": F}], pos=self.position, orn=self.orn)
         spawn = {k: SpawnPoint(v[0], v[1], math.radians(v[2] if len(v) > 2 else 0.0))
                  for k, v in self.spawn.items()}
         return SceneInfo(name=self.display_name or os.path.basename(self.visual), spawn_points=spawn,
-                         bounds=self.bounds, overview_camera=overview(self.bounds))
+                         bounds=self.bounds, overview_camera=overview(self.bounds), rooms=self.rooms)

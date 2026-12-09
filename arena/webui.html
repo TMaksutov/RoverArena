@@ -1,6 +1,6 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>RoverArena</title>
-<style>
+<style>.lg{overflow:auto;padding:0 6px 4px;font:12px monospace;min-height:0}.lg .tag{position:sticky;top:0;display:block;background:#10141a;padding:3px 0;margin:0 -6px 2px;padding-left:6px;opacity:.8}
 .keypad{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:5;display:grid;grid-template-columns:repeat(3,26px);gap:3px;pointer-events:none}.keypad b{height:24px;line-height:24px;text-align:center;font-size:13px;color:#ddd;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:5px}.keypad b.on{background:rgba(255,170,40,.85);color:#000;border-color:#ffb040}
 body{margin:0;font:14px system-ui,sans-serif;background:#0b0e13;color:#dde;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
 header{grid-column:1/3;padding:6px 10px;background:#1a212b;display:flex;gap:8px;align-items:center}
@@ -15,10 +15,10 @@ button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-ra
  <select id="scene"></select><select id="agent"></select><button id="start">Start</button><button id="stop">Stop</button>
  <input id="chat" placeholder="Write to the robot, Enter to send"><span id="st"></span>
 </header>
-<div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" style="left:auto;right:8px">Camera view 448×336</span></div>
+<div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
 <div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop</span></div>
 <div class="pane"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
-<div class="pane" id="log" style="background:#10141a"></div>
+<div class="pane" style="background:#10141a;display:grid;grid-template-rows:1fr 1fr"><div id="login" class="lg"><span class="tag">Input to the agent: results, human messages</span></div><div id="logout" class="lg" style="border-top:2px solid #1d2733"><span class="tag">Output from the agent: actions, system</span></div></div>
 <script>
 const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-18,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
@@ -37,9 +37,9 @@ startStreams();
 let lastInfo=null;
 async function poll(){try{const r=await (await fetch('/api/state?since='+next)).json();
  st=r.state;
- if(r.info&&JSON.stringify(r.info)!==lastInfo){lastInfo=JSON.stringify(r.info);info=r.info;mapImg.src='/map.png?'+Date.now();startStreams()}
- for(const e of r.events){const d=document.createElement('div');d.className=e.kind;d.textContent=e.text;$('log').appendChild(d)}
- if(r.events.length)$('log').scrollTop=1e9;next=r.next;
+ if(r.info&&JSON.stringify(r.info)!==lastInfo){lastInfo=JSON.stringify(r.info);info=r.info;if(info.camera)$('camres').textContent='agent photo '+info.camera.width+'×'+info.camera.height+', '+info.camera.fov_deg+'° FOV';mapImg.src='/map.png?'+Date.now();startStreams()}
+ for(const e of r.events){const d=document.createElement('div');d.className=e.kind;d.textContent=e.text;const inp=/tool @ [\d.]+s: (result\(|human @)|human @/.test(e.text);const box=$(inp?'login':'logout');box.appendChild(d);box.scrollTop=1e9}
+next=r.next;
  $('st').textContent=r.running?(st?`t=${st.time.toFixed(0)}s ${st.motion.state} bumps`:'starting...'):'stopped';
 }catch(e){}setTimeout(poll,200)}poll();
 // map

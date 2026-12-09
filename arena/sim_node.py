@@ -438,6 +438,9 @@ class SimNode(Node):
         opt = mujoco.MjvOption()
         opt.geomgroup[:] = 0
         opt.geomgroup[1] = opt.geomgroup[2] = 1
+        sun = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_LIGHT, "sun")
+        if sun >= 0:                                     # a spot light follows the rover (directional shadows don't render here)
+            self.model.light_pos[sun] = [x + 0.8, y + 0.5, 2.6]
         self.view_r.update_scene(self.data, cam, opt)
         return self.view_r.render()
 
@@ -473,7 +476,7 @@ class SimNode(Node):
             top = v00 + (v10 - v00) * fx[..., 0]
             bot = v01 + (v11 - v01) * fx[..., 0]
             out[..., ch] = top + (bot - top) * fy[..., 0]
-        out *= self._vig * np.array([1.008, 1.0, 0.988], np.float32)
+        out *= np.array([1.008, 1.0, 0.988], np.float32)       # no vignette
         lum = out @ np.array([0.2126, 0.7152, 0.0722], np.float32)
         out = lum[..., None] + (out - lum[..., None]) * 0.95
         return np.clip(out, 0, 255).astype(np.uint8)

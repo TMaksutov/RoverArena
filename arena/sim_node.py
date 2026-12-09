@@ -92,6 +92,18 @@ class SimNode(Node):
         self.data.qpos[:3] = [sp["x"], sp["y"], sp["yaw"]]
         mujoco.mj_forward(self.model, self.data)
         self.rover = self.model.body("rover").id
+        self.shake_q = [0.0, 0.0, 0.0]
+        m = self.model                                   # dofs of the rover and its wheels (they come first)
+        self.rover_nv = 1 + max(m.jnt_dofadr[j] for j in range(m.njnt)
+                                if m.body_rootid[m.jnt_bodyid[j]] == m.body_rootid[self.rover])
+        self.balls = []                                  # (ball qpos adr, ball dof adr, slide x dof, slide y dof, radius)
+        for j in range(m.njnt):
+            if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_BALL:
+                b = m.jnt_bodyid[j]
+                sl = [k for k in range(m.njnt) if m.jnt_bodyid[k] == b and m.jnt_type[k] == mujoco.mjtJoint.mjJNT_SLIDE]
+                g = next(k for k in range(m.ngeom) if m.geom_bodyid[k] == b and m.geom_type[k] == mujoco.mjtGeom.mjGEOM_SPHERE)
+                self.balls.append((m.jnt_qposadr[j], m.jnt_dofadr[j], m.jnt_dofadr[sl[0]], m.jnt_dofadr[sl[1]], float(m.geom_size[g][0])))
+        self.movable = np.array([m.body(int(m.body_rootid[m.geom_bodyid[k]])).name.startswith("obj") for k in range(m.ngeom)])
         self.rover_geoms = {g for g in range(self.model.ngeom) if self.model.geom_bodyid[g] == self.rover}
         self.cam_id = self.model.camera("front").id
         self.name = "participant"
@@ -110,7 +122,7 @@ class SimNode(Node):
 
         # renderers (created lazily in the sim thread: OpenGL context)
         self.cam_r = self.view_r = None
-        self.view = {"azimuth": 0.0, "elevation": -18.0, "distance": 1.3}   # chase camera, offsets from the robot heading
+        self.view = {"azimuth": 0.0, "elevation": -15.0, "distance": 1.3}   # chase camera, offsets from the robot heading
 
         # state
         self.step_i = 0
@@ -212,6 +224,8 @@ class SimNode(Node):
             self.view["azimuth"] = float(j.get("azimuth", self.view["azimuth"])) % 360
             self.view["elevation"] = max(-89.0, min(-3.0, float(j.get("elevation", self.view["elevation"]))))
             self.view["distance"] = max(0.5, min(15.0, float(j.get("distance", self.view["distance"]))))
+            if "azimuth" in j or "elevation" in j:
+                self.view_t = time.perf_counter()
         except ValueError:
             pass
 
@@ -313,17 +327,57 @@ class SimNode(Node):
             yaw = d.qpos[2]
             d.ctrl[0], d.ctrl[1], d.ctrl[2] = v * math.cos(yaw), v * math.sin(yaw), w
             mujoco.mj_step(self.model, d)
+            if d.qpos.shape[0] > 6:                      # look-only joints (shake, wheels): contacts must never move them
+                d.qpos[3:6] = self.shake_q
+                d.qvel[3:self.rover_nv] = 0.0
             if k % 5 == 0 and not self.bump:
                 self.bump = self.touching()
         self.sim_time += n * self.dt
         self.spin_wheels(n * self.dt)
+        self.roll_balls(n * self.dt)
+
+    def roll_balls(self, dt):
+        """No gravity in this sim, so nothing makes a ball roll: turn it by the distance it slid (no slipping)."""
+        d = self.data
+        for qa, da, dx, dy, r in self.balls:
+            vx, vy = d.qvel[dx], d.qvel[dy]
+            sp = math.hypot(vx, vy)
+            d.qvel[da:da + 3] = 0.0
+            if sp < 1e-4:
+                continue
+            dq = np.zeros(4)
+            mujoco.mju_axisAngle2Quat(dq, np.array([-vy / sp, vx / sp, 0.0]), sp * dt / r)
+            q = np.zeros(4)
+            mujoco.mju_mulQuat(q, dq, d.qpos[qa:qa + 4])
+            mujoco.mju_normalize4(q)
+            d.qpos[qa:qa + 4] = q
+
+    def scan_objects(self, pose):
+        """Lidar-like: 360 rays at 6 cm height; points that hit a movable object (not on the scanned plan) are shown
+        on the web map only while the rover can see them. UI only: brains do not get them."""
+        if not self.movable.any():
+            return []
+        n = 240
+        a = pose[2] + np.linspace(-math.pi, math.pi, n, endpoint=False)
+        vec = np.c_[np.cos(a), np.sin(a), np.zeros(n)].ravel()
+        geomid, dist = np.zeros(n, np.int32), np.zeros(n)
+        grp = np.array([0, 0, 0, 1, 0, 0], np.uint8)
+        mujoco.mj_multiRay(self.model, self.data, np.array([pose[0], pose[1], 0.06]), vec, grp, 1, self.rover,
+                           geomid, dist, None, n, 8.0)
+        hit = (geomid >= 0) & (dist > 0)
+        hit[hit] = self.movable[geomid[hit]]
+        return [[round(pose[0] + dist[i] * math.cos(a[i]), 2), round(pose[1] + dist[i] * math.sin(a[i]), 2)] for i in np.flatnonzero(hit)]
 
     def spin_wheels(self, dt):
         """Wheels are for looks: turn them by the distance each side travels."""
         nw = 4 if self.model.nq >= 10 else 0
         if nw <= 0:
             return
-        v, w = self.cmd
+        yaw = self.data.qpos[2]                  # the real motion, not the command: pushing a wall must not spin or shake
+        v = float(self.data.qvel[0] * math.cos(yaw) + self.data.qvel[1] * math.sin(yaw))
+        w = float(self.data.qvel[2])
+        if abs(v) < 0.01 and abs(w) < 0.02:
+            v = w = 0.0
         if not hasattr(self, "wheel_ang"):
             self.wheel_ang = np.zeros(nw)
             self.wheel_side = np.array([1.0 if self.model.body_pos[self.model.joint(f"wheel{i}").bodyid[0]][1] > 0 else -1.0
@@ -340,7 +394,8 @@ class SimNode(Node):
         n2 = math.sin(31 * t + 0.5) + 0.7 * math.sin(17 * t + 2.0)
         n3 = math.sin(27 * t + 1.5) + 0.5 * math.sin(53 * t)
         q = self.data.qpos
-        q[3], q[4], q[5] = 0.0006 * s * n1, 0.004 * s * n2, 0.005 * s * n3
+        self.shake_q = [0.0006 * s * n1, 0.004 * s * n2, 0.005 * s * n3]
+        q[3:6] = self.shake_q
 
     def touching(self) -> bool:
         d, rg = self.data, self.rover_geoms
@@ -365,16 +420,35 @@ class SimNode(Node):
         return round(best, 2)
 
     # ------------------------------------------------------------------ camera
-    def render_cam(self):
+    def lamps_near(self, x, y, shadow):
+        """OpenGL draws only 8 lights: switch on the ceiling lamps nearest the rover; the nearest one casts shadows."""
+        m = self.model
+        if not hasattr(self, "_lamps"):
+            self._lamps = np.array([i for i in range(m.nlight) if (m.light(i).name or "").startswith("lamp")], int)
+        L = self._lamps
+        if not len(L):
+            return
+        d2 = (m.light_pos[L, 0] - x) ** 2 + (m.light_pos[L, 1] - y) ** 2
+        order = L[np.argsort(d2)]
+        m.light_active[L] = 0
+        m.light_active[order[:7]] = 1
+        m.light_castshadow[L] = 0
+        if shadow:
+            m.light_castshadow[order[0]] = 1
+
+    def render_cam(self, depth=True):
         if self.cam_r is None:
             self.cam_r = mujoco.Renderer(self.model, CAM_H, CAM_W)
         r = self.cam_r
+        self.lamps_near(*self.pose()[:2], shadow=False)
         opt = mujoco.MjvOption()
         opt.geomgroup[:] = 0
         opt.geomgroup[1] = 1                     # the scene; the rover's own body (group 2) stays out of its camera
         r.update_scene(self.data, camera="front", scene_option=opt)
         r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0      # clean images for the agent: no shadow-map speckle
         rgb = r.render().copy()
+        if not depth:
+            return rgb
         r.enable_depth_rendering()
         r.update_scene(self.data, camera="front", scene_option=opt)
         r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0
@@ -402,22 +476,26 @@ class SimNode(Node):
             h = mujoco.mj_ray(m, d, look, -f, self._geomgrp, 1, self._rover_body, gid)
             return dist if h < 0 else min(dist, max(0.0, h - 0.15))
 
-        best, best_len = 0.0, free(az)
-        if best_len < dist * 0.98:
-            for off in range(15, 181, 15):
-                for s in (1, -1):
-                    ln = free(az + s * off)
-                    if ln >= dist * 0.98:
-                        best, best_len = s * off, ln
-                        break
-                if best:
-                    break
-            else:
-                best = 0.0                                   # nowhere clear: stay and move in
-        # smooth: swing toward the target offset, pull in/out gradually
-        self._swing += (best - self._swing) * 0.2
-        self._reach += (best_len - self._reach) * 0.3
-        return az + self._swing, max(0.4, min(dist, self._reach))
+        if not hasattr(self, "_swing_to"):
+            self._swing_to = 0.0
+        busy = time.perf_counter() - getattr(self, "view_t", 0.0) < 1.5
+        if not busy:                     # not while the user orbits the camera: then it only moves in, never swings
+            ok = lambda off: free(az + off) >= dist * 0.98
+            if not ok(self._swing_to):                       # keep the current swing while it stays clear
+                if ok(0.0):
+                    self._swing_to = 0.0
+                else:
+                    for off in range(15, 181, 15):
+                        hit = next((s * off for s in (1, -1) if ok(s * off)), None)
+                        if hit is not None:
+                            self._swing_to = float(hit)
+                            break
+            elif self._swing_to and ok(0.0):
+                self._swing_to = 0.0                         # back behind the rover as soon as that is clear
+        self._swing += (self._swing_to - self._swing) * 0.15
+        want = free(az + self._swing)                        # pull in at once in front of a wall, ease back out
+        self._reach = want if want < self._reach else self._reach + (want - self._reach) * 0.15
+        return az + self._swing, max(0.3, min(dist, self._reach))
 
     def render_view(self):
         if self.view_r is None:
@@ -435,56 +513,44 @@ class SimNode(Node):
         self._cam_yaw += math.atan2(math.sin(yaw - self._cam_yaw), math.cos(yaw - self._cam_yaw)) * k
         az, dist = self.clear_view(x, y, math.degrees(self._cam_yaw) + v["azimuth"], v["elevation"], v["distance"])
         cam.distance, cam.elevation, cam.azimuth = dist, v["elevation"], az
+        a = math.radians(az)                             # aim ahead of and above the rover: it sits low in the frame
+        cam.lookat[:] = [x + 0.18 * dist * math.cos(a), y + 0.18 * dist * math.sin(a), 0.12 + 0.06 * dist]
         opt = mujoco.MjvOption()
         opt.geomgroup[:] = 0
         opt.geomgroup[1] = opt.geomgroup[2] = 1
-        sun = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_LIGHT, "sun")
-        if sun >= 0:                                     # a spot light follows the rover (directional shadows don't render here)
-            self.model.light_pos[sun] = [x + 0.8, y + 0.5, 2.6]
+        self.lamps_near(x, y, shadow=True)
         self.view_r.update_scene(self.data, cam, opt)
         return self.view_r.render()
 
     def lens(self, rgb):
-        """The old app's 'wide-angle lens' preview filter (live picture only, agent photos stay clean): barrel
-        distortion, colour fringes, vignette, slight desaturation and warmth."""
+        """A cheap webcam look for the live picture (agent photos stay clean): mild barrel distortion.
+        Done with one PIL mesh warp (C code), a few ms."""
         H, W = rgb.shape[:2]
         if getattr(self, "_lens_hw", None) != (H, W):
-            ys, xs = np.mgrid[0:H, 0:W]
-            u, v = (xs + 0.5) / W, (ys + 0.5) / H
-            a = W / H
-            d = np.stack([u - 0.5, v - 0.5])
-            r2 = (d[0] * a) ** 2 + d[1] ** 2
-            rmax2 = 0.25 * (a * a + 1.0)
-            self._lens_maps = []
-            for kk in (0.28 + 0.032, 0.28, 0.28 - 0.032):          # R, G, B: chroma 0.004 * 8
-                f = (1.0 + kk * r2) / (1.0 + kk * rmax2)
-                px = np.clip((0.5 + d[0] * f) * W - 0.5, 0, W - 1.001)
-                py = np.clip((0.5 + d[1] * f) * H - 0.5, 0, H - 1.001)
-                x0, y0 = px.astype(np.int32), py.astype(np.int32)
-                fx, fy = (px - x0)[..., None], (py - y0)[..., None]
-                self._lens_maps.append((y0 * W + x0, fx, fy))
-            dl = np.hypot(d[0] * a, d[1])
-            s = np.clip((dl - 0.2) / 0.65, 0, 1)
-            self._vig = (1.0 - 0.6 * s * s * (3 - 2 * s))[..., None]
+            a, rmax2 = W / H, 0.25 * (W * W / H / H + 1.0)
+
+            def src(px, py, k):                      # output pixel -> source pixel
+                dx, dy = px / W - 0.5, py / H - 0.5
+                f = (1.0 + k * ((dx * a) ** 2 + dy * dy)) / (1.0 + k * rmax2)
+                return (0.5 + dx * f) * W, (0.5 + dy * f) * H
+            nx, ny = 12, 7
+            self._lens_mesh = []
+            for k in (0.25,):
+                mesh = []
+                for j in range(ny):
+                    for i in range(nx):
+                        x0, x1 = W * i // nx, W * (i + 1) // nx
+                        y0, y1 = H * j // ny, H * (j + 1) // ny
+                        quad = src(x0, y0, k) + src(x0, y1, k) + src(x1, y1, k) + src(x1, y0, k)
+                        mesh.append(((x0, y0, x1, y1), quad))
+                self._lens_mesh.append(mesh)
             self._lens_hw = (H, W)
-        flat = rgb.reshape(-1, 3).astype(np.float32)
-        out = np.empty((H, W, 3), np.float32)
-        for ch, (i0, fx, fy) in enumerate(self._lens_maps):
-            c = flat[:, ch]
-            v00, v10 = c[i0], c[i0 + 1]
-            v01, v11 = c[i0 + W], c[i0 + W + 1]
-            top = v00 + (v10 - v00) * fx[..., 0]
-            bot = v01 + (v11 - v01) * fx[..., 0]
-            out[..., ch] = top + (bot - top) * fy[..., 0]
-        out *= np.array([1.008, 1.0, 0.988], np.float32)       # no vignette
-        lum = out @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-        out = lum[..., None] + (out - lum[..., None]) * 0.95
-        return np.clip(out, 0, 255).astype(np.uint8)
+        return PILImage.fromarray(rgb).transform((W, H), PILImage.MESH, self._lens_mesh[0], resample=PILImage.BILINEAR)
 
     @staticmethod
-    def jpeg(arr, stamp, q=75):
+    def jpeg(arr, stamp, q=80):
         b = io.BytesIO()
-        PILImage.fromarray(arr).save(b, format="JPEG", quality=q)
+        (arr if isinstance(arr, PILImage.Image) else PILImage.fromarray(arr)).save(b, format="JPEG", quality=q)
         m = CompressedImage()
         m.format = "jpeg"
         m.data = b.getvalue()
@@ -590,6 +656,7 @@ class SimNode(Node):
         if nv.path and nv.target is not None:
             state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
                            "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
+        state["ui_scan"] = self.scan_objects(pose)
         self.pub_state.publish(jstr(state))
         self.publish_pose(pose, v_lin, v_ang)
         self.log_tick(pose, state)
@@ -673,8 +740,7 @@ class SimNode(Node):
         if self.pub_live_view.get_subscription_count():
             self.pub_live_view.publish(self.jpeg(self.render_view(), 0))
         if self.pub_live_cam.get_subscription_count():
-            rgb, *_ = self.render_cam()
-            self.pub_live_cam.publish(self.jpeg(self.lens(rgb), 0))
+            self.pub_live_cam.publish(self.jpeg(self.lens(self.render_cam(depth=False)), 0))
 
     # ------------------------------------------------------------------ run
     def run(self):

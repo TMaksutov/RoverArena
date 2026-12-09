@@ -3,8 +3,7 @@ Example brain: explores with the map + pose and the built-in go_to planner.
 
 At reset it loads the map the arena gave it (ROS occupancy grid in info["map_dir"]).
 Then it keeps picking a free point it has not been near yet, sends Action(go_to=[x, y]),
-and waits for obs.nav to say "reached" or "blocked". It also prints the map once as a
-spreadsheet-style ASCII grid (arena.mapdata.to_ascii): the kind of text an LLM brain could get.
+and waits for obs.nav to say "reached" or "blocked".
 """
 import math
 import random
@@ -13,7 +12,7 @@ import numpy as np
 from scipy import ndimage
 
 from arena.agent_api import Action, BaseAgent, Observation
-from arena.mapdata import FREE, load_map, to_ascii
+from arena.mapdata import FREE, load_map
 
 
 class MapExplorer(BaseAgent):
@@ -33,6 +32,7 @@ class MapExplorer(BaseAgent):
         self.free = free
         self.visited = []
         self.goal = None
+        self.wait = 0
         self.comp = None
         self.printed = False
         self.min_hop = float(self.config.get("min_hop_m", 1.5))
@@ -69,12 +69,14 @@ class MapExplorer(BaseAgent):
 
     def act(self, obs: Observation) -> Action:
         x, y, yaw = obs.pose
-        if not self.printed:
-            print(f"[{self.name}] map as an ASCII grid (0.5 m cells):\n" + to_ascii(self.img, self.meta, 0.5, obs.pose))
-            self.printed = True
         if obs.step % 5 == 0:
             self.visited.append((x, y))
         state = obs.nav.get("state", "idle")
+        tgt = obs.nav.get("target")
+        if self.goal is not None and state != "idle" and \
+                (tgt is None or math.hypot(tgt[0] - self.goal[0], tgt[1] - self.goal[1]) > 0.5) and self.wait > 0:
+            self.wait -= 1
+            return Action()                                  # this obs predates our go_to: wait for it to arrive
         if state == "blocked" and self.goal is not None:      # never retry a point the planner refused
             g = np.array(self.goal)
             keep = np.hypot(*(self.free - g).T) > 0.6
@@ -84,6 +86,7 @@ class MapExplorer(BaseAgent):
             self.goal = self._pick(x, y)
             if self.goal is None:
                 return Action(0.0, 1.0)
+            self.wait = 10
             return Action(go_to=list(self.goal))
         return Action()
 

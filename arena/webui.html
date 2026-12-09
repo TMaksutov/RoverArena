@@ -10,7 +10,7 @@ button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-ra
 .pane img,.pane canvas{width:100%;height:100%;object-fit:contain;display:block}
 .tag{position:absolute;left:6px;top:4px;font-size:12px;opacity:.7;pointer-events:none}
 #log{overflow:auto;padding:6px;font:12px monospace;white-space:pre-wrap}
-.you{color:#8cf}.tool{color:#fc8}.sys{color:#889}#chat{flex:1}
+.you{color:#8cf}.tool{color:#fc8}.sys{color:#889}#chat{flex:none;height:28px;box-sizing:border-box}.lg .n{color:#6a7;margin-left:6px}
 </style></head><body>
 
 <div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
@@ -20,8 +20,12 @@ button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-ra
 <div class="pane"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
 <div class="pane" style="background:#10141a;display:grid;grid-template-columns:1fr 1fr"><div style="display:flex;flex-direction:column;min-height:0"><div id="login" class="lg" style="flex:1"><span class="tag">Input to the agent: results, human messages</span></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:2px solid #1d2733"><span class="tag">Output from the agent: actions, system</span></div></div>
 <script>
-const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-18,distance:1.3};
+const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-15,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
+// latest-wins sender: one request in flight per channel, newer values replace queued ones (no backlog = no lag)
+const lanes={};function send(u,b){const l=lanes[u]||(lanes[u]={busy:false,next:null});l.next=b;if(l.busy)return;
+ (async function go(){while(l.next){const x=l.next;l.next=null;l.busy=true;try{await post(u,x)}catch(e){}}l.busy=false})()}
+const SP=location.protocol+'//'+location.hostname+':'+(+(location.port||80)+1);
 (async()=>{const c=await (await fetch('/api/config')).json();
  $('scene').innerHTML=c.scenes.map(s=>`<option>${s}</option>`).join('');
  $('agent').innerHTML='<option value="">(no agent)</option>'+c.agents.map(s=>`<option>${s}</option>`).join('');
@@ -32,16 +36,22 @@ async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{}
 $('start').onclick=()=>post('/api/start',{scene:$('scene').value,agent:$('agent').value});
 $('stop').onclick=()=>post('/api/stop');
 $('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=''}};
-function startStreams(){$('view').src='/stream/view?'+Date.now();$('cam').src='/stream/cam?'+Date.now()}
+function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}
 startStreams();
-let lastInfo=null;
-async function poll(){try{const r=await (await fetch('/api/state?since='+next)).json();
+let lastInfo=null,run=null,lastLine={};
+async function poll(){try{let r=await (await fetch('/api/state?since='+next)).json();
+ if(r.run!==run){if(run!==null){$('login').querySelectorAll('div').forEach(d=>d.remove());$('logout').querySelectorAll('div').forEach(d=>d.remove());lastLine={}}
+  run=r.run;if(next){next=0;r=await (await fetch('/api/state?since=0')).json()}}
  st=r.state;
  if(r.info&&JSON.stringify(r.info)!==lastInfo){lastInfo=JSON.stringify(r.info);info=r.info;if(info.camera)$('camres').textContent='agent photo '+info.camera.width+'×'+info.camera.height+', '+info.camera.fov_deg+'° FOV';mapImg.src='/map.png?'+Date.now();startStreams()}
- for(const e of r.events){const d=document.createElement('div');d.className=e.kind;d.textContent=e.text;const inp=/tool @ [\d.]+s: (result\(|human @)|human @/.test(e.text);const box=$(inp?'login':'logout');box.appendChild(d);box.scrollTop=1e9}
+ for(const e of r.events){const inp=/tool @ [\d.]+s: (result\(|human @)|human @/.test(e.text),side=inp?'login':'logout',box=$(side);
+  const txt=e.text.replace(/^\[robot\] /,''),key=txt.replace(/[\d.]+ ?s/g,'');const L=lastLine[side];
+  if(L&&L.key===key){L.n++;L.c.textContent='×'+L.n;continue}       // the same line again: count it instead of repeating it
+  const d=document.createElement('div');d.className=e.kind;d.textContent=txt;const c=document.createElement('span');c.className='n';d.appendChild(c);
+  lastLine[side]={key,n:1,c};const stick=box.scrollTop+box.clientHeight>=box.scrollHeight-30;box.appendChild(d);while(box.children.length>600)box.children[1].remove();if(stick)box.scrollTop=1e9}
 next=r.next;
- $('st').textContent=r.running?(st?`t=${st.time.toFixed(0)}s ${st.motion.state} bumps`:'starting...'):'stopped';
-}catch(e){}setTimeout(poll,200)}poll();
+ $('st').textContent=r.running?(st?`t=${st.time.toFixed(0)}s · ${st.motion.state} · bumps ${st.bumps||0}`:'starting...'):'stopped';
+}catch(e){}setTimeout(poll,100)}poll();
 // map
 const cv=$('map'),ctx=cv.getContext('2d');let M=null;
 function xf(){if(!info||!mapImg.naturalWidth)return null;const w=mapImg.naturalWidth,h=mapImg.naturalHeight,res=info.map_res||0.05;return{w,h}}
@@ -53,14 +63,17 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;cv.width=W;cv.height=H;
   const P=(x,y)=>[ox+(x-M.x0)/res*s,oy+(h-(y-M.y0)/res)*s];
   if(st){const V=st.visited,n=V.length;ctx.lineWidth=2;ctx.lineCap='round';for(let i=1;i<n;i++){const a=Math.max(0,1-(n-1-i)/150);if(a<.03)continue;const p=P(V[i-1][0],V[i-1][1]),q=P(V[i][0],V[i][1]);ctx.strokeStyle='rgba(224,160,48,'+a.toFixed(2)+')';ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke()}ctx.lineWidth=1;
    if(st.ui){ctx.strokeStyle='#3d3';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();ctx.setLineDash([])}
-   const q=P(st.pose[0],st.pose[1]);ctx.fillStyle='#f55';ctx.beginPath();ctx.arc(q[0],q[1],6,0,7);ctx.fill();
-   ctx.strokeStyle='#fff';ctx.beginPath();ctx.moveTo(...q);ctx.lineTo(q[0]+14*Math.cos(st.pose[2]),q[1]-14*Math.sin(st.pose[2]));ctx.stroke()}}
+   if(st.ui_scan){ctx.fillStyle='#39f';for(const p of st.ui_scan){const q=P(p[0],p[1]);ctx.fillRect(q[0]-1.5,q[1]-1.5,3,3)}}   // lidar hits on movable objects
+   const q=P(st.pose[0],st.pose[1]),k=Math.max(1,16/(0.194/res*s));const L=0.194/res*s*k,Wd=0.168/res*s*k;   // true size, at least 16 px
+   ctx.save();ctx.translate(q[0],q[1]);ctx.rotate(-st.pose[2]);ctx.fillStyle='#f55';ctx.strokeStyle='#fff';ctx.lineWidth=1.5;
+   ctx.fillRect(-L/2,-Wd/2,L,Wd);ctx.strokeRect(-L/2,-Wd/2,L,Wd);
+   ctx.beginPath();ctx.moveTo(L*0.4,0);ctx.lineTo(-L*0.3,-Wd*0.32);ctx.lineTo(-L*0.3,Wd*0.32);ctx.closePath();ctx.fillStyle='#fff';ctx.fill();ctx.restore()}}   // direction arrow inside the box
  requestAnimationFrame(draw)}draw();
 function world(e){const r=cv.getBoundingClientRect(),px=(e.clientX-r.left-M.ox)/M.s,py=(e.clientY-r.top-M.oy)/M.s;return[M.x0+px*M.res,M.y0+(M.h-py)*M.res]}
 cv.onclick=e=>{if(M){const[x,y]=world(e);post('/api/goto',{x,y})}};
 cv.oncontextmenu=e=>{e.preventDefault();post('/api/halt')};
 // keys
-const keys=new Set();function drive(){const l=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0),a=(keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0);post('/api/drive',{lin:l*0.8,ang:a*(l?1.1:2.2)})}
+const keys=new Set();function drive(){const l=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0),a=(keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0);send('/api/drive',{lin:l*0.8,ang:a*(l?1.1:2.2)})}
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||!e.key.startsWith('Arrow'))return;e.preventDefault();keys.add(e.key);drive()});
 addEventListener('keyup',e=>{if(keys.delete(e.key))drive()});
 const kp=()=>document.querySelectorAll('#keypad b').forEach(b=>b.classList.toggle('on',keys.has(b.dataset.k)));addEventListener('keydown',kp);addEventListener('keyup',kp);
@@ -68,7 +81,7 @@ setInterval(()=>{if(keys.size)drive()},300);
 // 3D view drag/zoom
 let drag=null;$('view').onmousedown=e=>{drag=[e.clientX,e.clientY];e.preventDefault()};
 addEventListener('mouseup',()=>drag=null);
-addEventListener('mousemove',e=>{if(!drag)return;view.azimuth-=(e.clientX-drag[0])*.4;view.elevation=Math.max(-89,Math.min(-5,view.elevation-(e.clientY-drag[1])*.3));drag=[e.clientX,e.clientY];post('/api/view',view)});
+addEventListener('mousemove',e=>{if(!drag)return;view.azimuth-=(e.clientX-drag[0])*.4;view.elevation=Math.max(-89,Math.min(-5,view.elevation-(e.clientY-drag[1])*.3));drag=[e.clientX,e.clientY];send('/api/view',view)});
 let zt=view.distance;$('view').onwheel=e=>{e.preventDefault();zt=Math.min(15,Math.max(.5,zt*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.0007)))};
-(function zoomLoop(){if(Math.abs(zt-view.distance)>.002){view.distance+=(zt-view.distance)*.5;post('/api/view',view)}setTimeout(zoomLoop,16)})();
+(function zoomLoop(){if(Math.abs(zt-view.distance)>.002){view.distance+=(zt-view.distance)*.5;send('/api/view',view)}setTimeout(zoomLoop,16)})();
 </script></body></html>

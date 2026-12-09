@@ -88,6 +88,7 @@ class AgentNode(Node):
         if not self.ready:
             return
         s = json.loads(m.data)
+        s.pop("ui_scan", None)                    # web map only: not a sensor the brain has
         if s.get("photo_t") is not None:
             self.parked.append(s)
             self.try_state(s)

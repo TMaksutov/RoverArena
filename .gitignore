@@ -10,3 +10,5 @@ remote_agent_data/
 archive/
 *.log
 build/
+assets/objects/
+MUJOCO_LOG.TXT

@@ -36,7 +36,8 @@ class Web(Node):
         super().__init__("arena_web")
         self.info = self.state = None
         self.jpg = {"view": None, "cam": None}
-        self.events, self.procs, self.run_dir, self.ever = [], [], None, False
+        self.frame = threading.Condition()           # MJPEG writers wait on it: a new frame goes out at once
+        self.events, self.procs, self.run_dir, self.ever, self.run_id, self.bumps = [], [], None, False, 0, 0
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
         self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
@@ -44,8 +45,13 @@ class Web(Node):
         self.pub_view = self.create_publisher(String, "/arena/view_cmd", 10)
         self.create_subscription(String, "/arena/info", self.on_info, LATCHED)
         self.create_subscription(String, "/arena/state", self.on_state, 5)
-        self.create_subscription(CompressedImage, "/arena/live/view", lambda m: self.jpg.__setitem__("view", bytes(m.data)), 2)
-        self.create_subscription(CompressedImage, "/arena/live/camera", lambda m: self.jpg.__setitem__("cam", bytes(m.data)), 2)
+        self.create_subscription(CompressedImage, "/arena/live/view", lambda m: self.on_jpg("view", m), 2)
+        self.create_subscription(CompressedImage, "/arena/live/camera", lambda m: self.on_jpg("cam", m), 2)
+
+    def on_jpg(self, key, m):
+        with self.frame:
+            self.jpg[key] = bytes(m.data)
+            self.frame.notify_all()
 
     def on_info(self, m):
         self.info = json.loads(m.data)
@@ -53,8 +59,10 @@ class Web(Node):
     def on_state(self, m):
         s = json.loads(m.data)
         with self.lock:
-            for h in s.get("human", []):
-                pass
+            hit = bool(s.get("collided"))
+            self.bumps += int(hit and not getattr(self, "_hit", False))     # count each new contact once
+            self._hit = hit
+            s["bumps"] = self.bumps
             self.state = s
 
     def add(self, kind, text):
@@ -75,7 +83,8 @@ class Web(Node):
             sim += ["--spawn", req["spawn"]]
         if req.get("text"):
             sim += ["--task", req["text"]]
-        self.events, self.info, self.state = [], None, None
+        self.events, self.info, self.state, self.bumps = [], None, None, 0
+        self.run_id += 1
         self.procs = [self._spawn(sim, env, "sim")]
         agent = req.get("agent")
         if agent:
@@ -117,8 +126,18 @@ def agents():
     return sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "agents", "*", "agent.py")))
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):     # a browser closing a kept-alive connection is normal
+        if not isinstance(sys.exc_info()[1], (ConnectionError, OSError)):
+            super().handle_error(request, client_address)
+
+
 def make_handler(node: Web):
     class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"                # keep-alive: no new connection per key press or drag
+
         def log_message(self, *a):
             pass
 
@@ -139,11 +158,13 @@ def make_handler(node: Web):
             last = None
             try:
                 while True:
-                    j = node.jpg[key]
+                    with node.frame:                 # wake up the moment a new frame arrives
+                        node.frame.wait_for(lambda: node.jpg[key] is not None and node.jpg[key] is not last, timeout=1.0)
+                        j = node.jpg[key]
                     if j is not None and j is not last:
                         last = j
                         self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(j) + j + b"\r\n")
-                    time.sleep(0.03)
+                        self.wfile.flush()
             except (ConnectionError, OSError):
                 return
 
@@ -156,7 +177,7 @@ def make_handler(node: Web):
             if p == "/api/state":
                 since = int(q.split("since=")[1]) if "since=" in q else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "ever": node.ever, "info": node.info, "state": node.state,
+                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")
@@ -178,8 +199,7 @@ def make_handler(node: Web):
                     node.start(req)
                 elif self.path == "/api/stop":
                     node.stop()
-                elif self.path == "/api/chat" and (req.get("text") or "").strip():
-                    node.add("you", req["text"])
+                elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human @'
                     node.pub_chat.publish(String(data=req["text"].strip()[:1000]))
                 elif self.path == "/api/goto":
                     node.pub_ui.publish(String(data=json.dumps({"goto": [float(req["x"]), float(req["y"])]})))
@@ -205,7 +225,11 @@ def main():
     threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
     port = int(os.environ.get("ARENA_UI_PORT", "8080"))
     ThreadingHTTPServer.daemon_threads = True
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(node))
+    srv = Server(("127.0.0.1", port), make_handler(node))
+    # the two endless MJPEG streams get their own port: a browser allows only 6 connections per host:port, and
+    # streams sharing the API port made every drag, zoom and key press wait in a queue
+    streams = Server(("127.0.0.1", port + 1), make_handler(node))
+    threading.Thread(target=streams.serve_forever, daemon=True).start()
     url = f"http://localhost:{port}"
     print(f"RoverArena UI: {url}  (close this window to stop)", flush=True)
     if "--no-browser" not in sys.argv:

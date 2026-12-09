@@ -36,7 +36,7 @@ class Web(Node):
         super().__init__("arena_web")
         self.info = self.state = None
         self.jpg = {"view": None, "cam": None}
-        self.events, self.procs, self.run_dir = [], [], None
+        self.events, self.procs, self.run_dir, self.ever = [], [], None, False
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
         self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
@@ -63,6 +63,11 @@ class Web(Node):
 
     def start(self, req):
         self.stop()
+        self.ever = True
+        if os.name == "nt":                          # leftovers of an earlier run would drive the new robot
+            for mod in ("arena.agent_node", "arena.sim_node"):
+                subprocess.call(["wmic", "process", "where", f"commandline like '%{mod}%'", "call", "terminate"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
         scene = req.get("scene") or "build/scenes/office"
         sim = [sys.executable, "-m", "arena.sim_node", "--scene", scene]
@@ -151,7 +156,7 @@ def make_handler(node: Web):
             if p == "/api/state":
                 since = int(q.split("since=")[1]) if "since=" in q else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "info": node.info, "state": node.state,
+                    return self.send({"running": node.running(), "ever": node.ever, "info": node.info, "state": node.state,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")

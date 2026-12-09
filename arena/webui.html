@@ -23,7 +23,11 @@ const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new 
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
 (async()=>{const c=await (await fetch('/api/config')).json();
  $('scene').innerHTML=c.scenes.map(s=>`<option>${s}</option>`).join('');
- $('agent').innerHTML='<option value="">(no agent)</option>'+c.agents.map(s=>`<option>${s}</option>`).join('')})();
+ $('agent').innerHTML='<option value="">(no agent)</option>'+c.agents.map(s=>`<option>${s}</option>`).join('');
+ const pick=(el,part)=>{for(const o of el.options)if(o.value.includes(part))el.value=o.value};
+ pick($('scene'),'hssd_house_long');pick($('agent'),'map_explorer');
+ const r=await (await fetch('/api/state?since=0')).json();       // default demo: start it unless something is already running
+ if(!r.running&&!r.ever)$('start').click()})();
 $('start').onclick=()=>post('/api/start',{scene:$('scene').value,agent:$('agent').value});
 $('stop').onclick=()=>post('/api/stop');
 $('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=''}};

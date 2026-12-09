@@ -51,11 +51,12 @@ from arena.mapdata import RawMap                   # noqa: E402
 from arena.navmap import Navigator, Planner       # noqa: E402
 
 CONTROL_HZ = 10
+LIVE_SLICES = 3          # live pictures per control tick: 30 per second
 VISIT_STEP, SEEN_CELL = 0.25, 0.25
 FRONT_MAX = 5.0
 FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.6, 2.0
-ACC_LINEAR, ACC_ANGULAR = 1.5, 6.0
+ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0
 CAM_W, CAM_H, CAM_FOV = 448, 336, 75.0
 CAM_FAR = 20.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
@@ -319,7 +320,7 @@ class SimNode(Node):
 
     def spin_wheels(self, dt):
         """Wheels are for looks: turn them by the distance each side travels."""
-        nw = self.model.nq - 3
+        nw = self.model.nq - 6
         if nw <= 0:
             return
         v, w = self.cmd
@@ -328,7 +329,18 @@ class SimNode(Node):
             self.wheel_side = np.array([1.0 if self.model.body_pos[self.model.joint(f"wheel{i}").bodyid[0]][1] > 0 else -1.0
                                         for i in range(nw)])
         self.wheel_ang += (v - w * 0.0627 * self.wheel_side) / 0.04 * dt
-        self.data.qpos[3:3 + nw] = self.wheel_ang
+        self.data.qpos[6:6 + nw] = self.wheel_ang
+        self.shake(v, w)
+
+    def shake(self, v, w):
+        """Small bumps while driving (looks only, set straight into the joints): body and camera wobble like a real rover."""
+        s = min(1.0, abs(v) / MAX_LINEAR + 0.4 * abs(w) / MAX_ANGULAR)
+        t = self.sim_time
+        n1 = math.sin(41 * t) + 0.6 * math.sin(23 * t + 1.0) + 0.3 * math.sin(97 * t + 2.0)
+        n2 = math.sin(31 * t + 0.5) + 0.7 * math.sin(17 * t + 2.0)
+        n3 = math.sin(27 * t + 1.5) + 0.5 * math.sin(53 * t)
+        q = self.data.qpos
+        q[3], q[4], q[5] = 0.0006 * s * n1, 0.004 * s * n2, 0.005 * s * n3
 
     def touching(self) -> bool:
         d, rg = self.data, self.rover_geoms
@@ -361,9 +373,11 @@ class SimNode(Node):
         opt.geomgroup[:] = 0
         opt.geomgroup[1] = 1                     # the scene; the rover's own body (group 2) stays out of its camera
         r.update_scene(self.data, camera="front", scene_option=opt)
+        r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0      # clean images for the agent: no shadow-map speckle
         rgb = r.render().copy()
         r.enable_depth_rendering()
         r.update_scene(self.data, camera="front", scene_option=opt)
+        r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0
         depth = r.render().copy()
         r.disable_depth_rendering()
         depth[depth >= CAM_FAR * 0.995] = CAM_FAR
@@ -386,6 +400,43 @@ class SimNode(Node):
         opt.geomgroup[1] = opt.geomgroup[2] = 1
         self.view_r.update_scene(self.data, cam, opt)
         return self.view_r.render()
+
+    def lens(self, rgb):
+        """The old app's 'wide-angle lens' preview filter (live picture only, agent photos stay clean): barrel
+        distortion, colour fringes, vignette, slight desaturation and warmth."""
+        H, W = rgb.shape[:2]
+        if getattr(self, "_lens_hw", None) != (H, W):
+            ys, xs = np.mgrid[0:H, 0:W]
+            u, v = (xs + 0.5) / W, (ys + 0.5) / H
+            a = W / H
+            d = np.stack([u - 0.5, v - 0.5])
+            r2 = (d[0] * a) ** 2 + d[1] ** 2
+            rmax2 = 0.25 * (a * a + 1.0)
+            self._lens_maps = []
+            for kk in (0.28 + 0.032, 0.28, 0.28 - 0.032):          # R, G, B: chroma 0.004 * 8
+                f = (1.0 + kk * r2) / (1.0 + kk * rmax2)
+                px = np.clip((0.5 + d[0] * f) * W - 0.5, 0, W - 1.001)
+                py = np.clip((0.5 + d[1] * f) * H - 0.5, 0, H - 1.001)
+                x0, y0 = px.astype(np.int32), py.astype(np.int32)
+                fx, fy = (px - x0)[..., None], (py - y0)[..., None]
+                self._lens_maps.append((y0 * W + x0, fx, fy))
+            dl = np.hypot(d[0] * a, d[1])
+            s = np.clip((dl - 0.2) / 0.65, 0, 1)
+            self._vig = (1.0 - 0.6 * s * s * (3 - 2 * s))[..., None]
+            self._lens_hw = (H, W)
+        flat = rgb.reshape(-1, 3).astype(np.float32)
+        out = np.empty((H, W, 3), np.float32)
+        for ch, (i0, fx, fy) in enumerate(self._lens_maps):
+            c = flat[:, ch]
+            v00, v10 = c[i0], c[i0 + 1]
+            v01, v11 = c[i0 + W], c[i0 + W + 1]
+            top = v00 + (v10 - v00) * fx[..., 0]
+            bot = v01 + (v11 - v01) * fx[..., 0]
+            out[..., ch] = top + (bot - top) * fy[..., 0]
+        out *= self._vig * np.array([1.008, 1.0, 0.988], np.float32)
+        lum = out @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        out = lum[..., None] + (out - lum[..., None]) * 0.95
+        return np.clip(out, 0, 255).astype(np.uint8)
 
     @staticmethod
     def jpeg(arr, stamp, q=75):
@@ -580,7 +631,7 @@ class SimNode(Node):
             self.pub_live_view.publish(self.jpeg(self.render_view(), 0))
         if self.pub_live_cam.get_subscription_count():
             rgb, *_ = self.render_cam()
-            self.pub_live_cam.publish(self.jpeg(rgb, 0))
+            self.pub_live_cam.publish(self.jpeg(self.lens(rgb), 0))
 
     # ------------------------------------------------------------------ run
     def run(self):
@@ -589,8 +640,9 @@ class SimNode(Node):
         for _ in range(ticks):
             rclpy.spin_once(self, timeout_sec=0)
             self.control_tick()
-            for k in range(2):                        # two half-ticks: smoother live pictures at 20 fps
-                self.physics(self.substeps // 2 if k == 0 else self.substeps - self.substeps // 2)
+            for k in range(LIVE_SLICES):                 # several slices per tick: smoother live pictures
+                n = self.substeps // LIVE_SLICES + (1 if k < self.substeps % LIVE_SLICES else 0)
+                self.physics(n)
                 rclpy.spin_once(self, timeout_sec=0)
                 self.live_views()
                 if not self.a.fast:

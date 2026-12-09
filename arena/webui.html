@@ -1,8 +1,8 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>RoverArena</title>
 <style>
-body{margin:0;font:14px system-ui,sans-serif;background:#0b0e13;color:#dde;display:grid;grid-template-columns:1fr 1fr 300px;grid-template-rows:auto 40% 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
-header{grid-column:1/4;padding:6px 10px;background:#1a212b;display:flex;gap:8px;align-items:center}
+body{margin:0;font:14px system-ui,sans-serif;background:#0b0e13;color:#dde;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
+header{grid-column:1/3;padding:6px 10px;background:#1a212b;display:flex;gap:8px;align-items:center}
 select,input,button{background:#232c38;color:#dde;border:1px solid #3a4656;border-radius:4px;padding:4px 8px}
 button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-radius:8px;background:#000;overflow:hidden;min-height:0}
 .pane img,.pane canvas{width:100%;height:100%;object-fit:contain;display:block}
@@ -16,8 +16,8 @@ button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-ra
 </header>
 <div class="pane"><img id="cam" alt=""><span class="tag" style="left:auto;right:8px">Camera view 448×336</span></div>
 <div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop</span></div>
-<div class="pane" id="log" style="grid-column:3;grid-row:2/4;background:#10141a"></div>
-<div class="pane" style="grid-column:1/3"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
+<div class="pane"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
+<div class="pane" id="log" style="background:#10141a"></div>
 <script>
 const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-18,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}

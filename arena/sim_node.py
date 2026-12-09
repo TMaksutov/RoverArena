@@ -57,7 +57,7 @@ FRONT_MAX = 5.0
 FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
 ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0
-CAM_W, CAM_H, CAM_FOV = 448, 336, 75.0
+CAM_W, CAM_H, CAM_FOV = 512, 288, 60.0     # 16:9, about 91 deg wide as before
 CAM_FAR = 20.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
@@ -320,7 +320,7 @@ class SimNode(Node):
 
     def spin_wheels(self, dt):
         """Wheels are for looks: turn them by the distance each side travels."""
-        nw = self.model.nq - 6
+        nw = 4 if self.model.nq >= 10 else 0
         if nw <= 0:
             return
         v, w = self.cmd
@@ -385,16 +385,56 @@ class SimNode(Node):
         R = self.data.cam_xmat[self.cam_id].reshape(3, 3).copy()
         return rgb, depth.astype(np.float32), eye, R
 
+    def clear_view(self, x, y, az, el, dist):
+        """Chase camera that is never behind a wall: if the wanted spot is blocked, swing round the rover to the
+        nearest direction with a clear line (the swing is smoothed), else pull the camera in."""
+        m, d = self.model, self.data
+        if not hasattr(self, "_geomgrp"):
+            self._geomgrp = np.zeros(6, np.uint8); self._geomgrp[3] = 1
+            self._rover_body = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "rover")
+            self._swing, self._reach = 0.0, dist
+        gid = np.zeros(1, np.int32)
+        look = np.array([x, y, 0.2])
+        cel = math.cos(math.radians(el)); sel = math.sin(math.radians(el))
+
+        def free(a):
+            f = np.array([cel * math.cos(math.radians(a)), cel * math.sin(math.radians(a)), sel])
+            h = mujoco.mj_ray(m, d, look, -f, self._geomgrp, 1, self._rover_body, gid)
+            return dist if h < 0 else min(dist, max(0.0, h - 0.15))
+
+        best, best_len = 0.0, free(az)
+        if best_len < dist * 0.98:
+            for off in range(15, 181, 15):
+                for s in (1, -1):
+                    ln = free(az + s * off)
+                    if ln >= dist * 0.98:
+                        best, best_len = s * off, ln
+                        break
+                if best:
+                    break
+            else:
+                best = 0.0                                   # nowhere clear: stay and move in
+        # smooth: swing toward the target offset, pull in/out gradually
+        self._swing += (best - self._swing) * 0.2
+        self._reach += (best_len - self._reach) * 0.3
+        return az + self._swing, max(0.4, min(dist, self._reach))
+
     def render_view(self):
         if self.view_r is None:
-            self.view_r = mujoco.Renderer(self.model, 480, 720)
+            self.view_r = mujoco.Renderer(self.model, 405, 720)
         v = self.view
         x, y, yaw = self.pose()
         cam = mujoco.MjvCamera()
         cam.type = mujoco.mjtCamera.mjCAMERA_FREE
         cam.lookat[:] = [x, y, 0.12]
-        cam.distance, cam.elevation = v["distance"], v["elevation"]
-        cam.azimuth = math.degrees(yaw) + v["azimuth"]
+        now = time.perf_counter()                        # the view trails the rover's turn like a car-sim chase camera
+        if getattr(self, "_cam_yaw", None) is None:
+            self._cam_yaw, self._cam_t = yaw, now
+        k = 1.0 - math.exp(-(now - self._cam_t) / 0.45)
+        self._cam_t = now
+        self._cam_yaw += math.atan2(math.sin(yaw - self._cam_yaw), math.cos(yaw - self._cam_yaw)) * k
+        az, dist = self.clear_view(x, y, math.degrees(self._cam_yaw) + v["azimuth"], v["elevation"], v["distance"])
+        cam.distance, cam.elevation, cam.azimuth = dist, v["elevation"], az
         opt = mujoco.MjvOption()
         opt.geomgroup[:] = 0
         opt.geomgroup[1] = opt.geomgroup[2] = 1

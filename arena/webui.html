@@ -1,6 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>RoverArena</title>
 <style>
+.keypad{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:5;display:grid;grid-template-columns:repeat(3,26px);gap:3px;pointer-events:none}.keypad b{height:24px;line-height:24px;text-align:center;font-size:13px;color:#ddd;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:5px}.keypad b.on{background:rgba(255,170,40,.85);color:#000;border-color:#ffb040}
 body{margin:0;font:14px system-ui,sans-serif;background:#0b0e13;color:#dde;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
 header{grid-column:1/3;padding:6px 10px;background:#1a212b;display:flex;gap:8px;align-items:center}
 select,input,button{background:#232c38;color:#dde;border:1px solid #3a4656;border-radius:4px;padding:4px 8px}
@@ -14,7 +15,7 @@ button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-ra
  <select id="scene"></select><select id="agent"></select><button id="start">Start</button><button id="stop">Stop</button>
  <input id="chat" placeholder="Write to the robot, Enter to send"><span id="st"></span>
 </header>
-<div class="pane"><img id="cam" alt=""><span class="tag" style="left:auto;right:8px">Camera view 448×336</span></div>
+<div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" style="left:auto;right:8px">Camera view 448×336</span></div>
 <div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop</span></div>
 <div class="pane"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
 <div class="pane" id="log" style="background:#10141a"></div>
@@ -59,9 +60,10 @@ function world(e){const r=cv.getBoundingClientRect(),px=(e.clientX-r.left-M.ox)/
 cv.onclick=e=>{if(M){const[x,y]=world(e);post('/api/goto',{x,y})}};
 cv.oncontextmenu=e=>{e.preventDefault();post('/api/halt')};
 // keys
-const keys=new Set();function drive(){const l=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0),a=(keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0);post('/api/drive',{lin:l*0.4,ang:a*1.2})}
+const keys=new Set();function drive(){const l=(keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0),a=(keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0);post('/api/drive',{lin:l*0.8,ang:a*(l?1.1:2.2)})}
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||!e.key.startsWith('Arrow'))return;e.preventDefault();keys.add(e.key);drive()});
 addEventListener('keyup',e=>{if(keys.delete(e.key))drive()});
+const kp=()=>document.querySelectorAll('#keypad b').forEach(b=>b.classList.toggle('on',keys.has(b.dataset.k)));addEventListener('keydown',kp);addEventListener('keyup',kp);
 setInterval(()=>{if(keys.size)drive()},300);
 // 3D view drag/zoom
 let drag=null;$('view').onmousedown=e=>{drag=[e.clientX,e.clientY];e.preventDefault()};

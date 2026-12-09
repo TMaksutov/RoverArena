@@ -10,6 +10,7 @@ import math
 import random
 
 import numpy as np
+from scipy import ndimage
 
 from arena.agent_api import Action, BaseAgent, Observation
 from arena.mapdata import FREE, load_map, to_ascii
@@ -24,13 +25,36 @@ class MapExplorer(BaseAgent):
         h = self.img.shape[0]
         rows, cols = np.nonzero(self.img == FREE)          # row 0 = north edge
         free = np.stack([ox + (cols + 0.5) * res, oy + (h - 1 - rows + 0.5) * res], axis=1)
-        self.free = free[:: max(1, len(free) // 3000)]      # a few thousand candidate points
+        # only points the rover can really drive to: free cells (shrunk by its radius) connected to its start
+        mask = ndimage.binary_erosion(self.img == FREE, iterations=max(1, int(0.3 / res)))
+        lab, _ = ndimage.label(mask)
+        self.lab, self.res, self.org, self.h = lab, res, (ox, oy), h
+        self.free_all = free
+        self.free = free
         self.visited = []
         self.goal = None
+        self.comp = None
         self.printed = False
         self.min_hop = float(self.config.get("min_hop_m", 1.5))
 
+    def _reachable(self, x, y):
+        """Candidate points in the same drivable region as the robot (computed once, from its first pose)."""
+        c = int((x - self.org[0]) / self.res); r = self.h - 1 - int((y - self.org[1]) / self.res)
+        r = min(max(r, 0), self.h - 1); c = min(max(c, 0), self.lab.shape[1] - 1)
+        k = self.lab[r, c]
+        if k == 0:                                           # robot sits on a shrunk cell: take the nearest region
+            rr, cc = np.nonzero(self.lab)
+            i = np.argmin((rr - r) ** 2 + (cc - c) ** 2)
+            k = self.lab[rr[i], cc[i]]
+        rows = self.h - 1 - ((self.free_all[:, 1] - self.org[1]) / self.res).astype(int)
+        cols = ((self.free_all[:, 0] - self.org[0]) / self.res).astype(int)
+        ok = self.lab[np.clip(rows, 0, self.h - 1), np.clip(cols, 0, self.lab.shape[1] - 1)] == k
+        pts = self.free_all[ok]
+        return pts[:: max(1, len(pts) // 3000)]
+
     def _pick(self, x, y):
+        if self.comp is None:
+            self.comp = self.free = self._reachable(x, y)
         best, best_score = None, -1e9
         for _ in range(60):
             px, py = self.free[self.rng.randrange(len(self.free))]
@@ -51,6 +75,11 @@ class MapExplorer(BaseAgent):
         if obs.step % 5 == 0:
             self.visited.append((x, y))
         state = obs.nav.get("state", "idle")
+        if state == "blocked" and self.goal is not None:      # never retry a point the planner refused
+            g = np.array(self.goal)
+            keep = np.hypot(*(self.free - g).T) > 0.6
+            if keep.any():
+                self.free = self.free[keep]
         if self.goal is None or state in ("reached", "blocked", "idle"):
             self.goal = self._pick(x, y)
             if self.goal is None:

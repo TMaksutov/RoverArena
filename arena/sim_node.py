@@ -55,7 +55,7 @@ LIVE_SLICES = 3          # live pictures per control tick: 30 per second
 VISIT_STEP, SEEN_CELL = 0.25, 0.25
 FRONT_MAX = 5.0
 FOOT_X0, FOOT_X1 = -0.097, 0.097
-MAX_LINEAR, MAX_ANGULAR = 0.6, 2.0
+MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
 ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0
 CAM_W, CAM_H, CAM_FOV = 448, 336, 75.0
 CAM_FAR = 20.0
@@ -644,11 +644,12 @@ class SimNode(Node):
                 n = self.substeps // LIVE_SLICES + (1 if k < self.substeps % LIVE_SLICES else 0)
                 self.physics(n)
                 rclpy.spin_once(self, timeout_sec=0)
-                self.live_views()
-                if not self.a.fast:
+                lag = self.sim_time - (time.perf_counter() - wall0)
+                if self.a.fast or lag > -0.03:           # behind real time: skip the pictures, never the physics
+                    self.live_views()
                     lag = self.sim_time - (time.perf_counter() - wall0)
-                    if lag > 0:
-                        time.sleep(lag)
+                if not self.a.fast and lag > 0:
+                    time.sleep(lag)
             if self.a.stop_when_finished and self.finished:
                 break
         return self.summary(time.perf_counter() - wall0)

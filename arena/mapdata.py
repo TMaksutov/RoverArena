@@ -42,6 +42,14 @@ class RawMap:
     res: float
     origin: Tuple[float, float]
 
+    @staticmethod
+    def load(folder: str) -> "RawMap":
+        """Rebuild from a saved map folder (map.png + map.yaml): occupied = 0, unknown = 205."""
+        img, meta, _ = load_map(folder)
+        img = img[::-1]
+        occ = img == OCC
+        return RawMap(occ, img != UNKNOWN, float(meta["resolution"]), (float(meta["origin"][0]), float(meta["origin"][1])))
+
     # ------------------------------------------------------------ build
     @staticmethod
     def from_world(world, scene_info, res: float = 0.05) -> "RawMap":

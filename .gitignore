@@ -9,3 +9,4 @@ __pycache__/
 remote_agent_data/
 archive/
 *.log
+build/

@@ -1,0 +1,628 @@
+"""
+The simulator as a ROS 2 node: MuJoCo physics + camera, map, go_to navigation, run logs.
+
+    python -m arena.sim_node --scene build/scenes/office [--spawn corridor_w] [--task "..."] [--duration 300]
+
+ROS 2 interface (all topics in the global namespace; JSON in std_msgs/String where noted)
+  out  /clock                   rosgraph_msgs/Clock      simulated time
+       /tf, /odom               tf2 / nav_msgs/Odometry  map -> base_link, ground-truth pose
+       /map                     nav_msgs/OccupancyGrid   scene map (transient local), ROS map_server convention
+       /arena/info              String JSON (transient local): robot_name, map_dir, camera, limits, task, ...
+       /arena/state             String JSON, 10 Hz: pose, motion, front_m, nav, visited, seen, look, human,
+                                pixels, collided, task, photo_t (the sim time of the photo that came with it)
+       /camera/image_raw        sensor_msgs/Image rgb8   a photo, only after a look request
+       /camera/depth            sensor_msgs/Image 32FC1  metres, same photo
+       /arena/live/camera       sensor_msgs/CompressedImage  continuous robot camera (UI), only while subscribed
+       /arena/live/view         sensor_msgs/CompressedImage  free 3D view (UI), only while subscribed
+  in   /cmd_vel                 geometry_msgs/Twist      drive (cancels go_to); stops after 0.6 s of silence
+       /arena/action            String JSON: the brain's Action (linear, angular, go_to, turn, move, cancel, look,
+                                pixel_to_map, report, finish, usage) - same fields as arena.agent_api.Action
+       /arena/chat              String                   a message from the human (reaches obs.human)
+       /arena/ui                String JSON: {"goto": [x, y]} | {"halt": 1}  (map clicks in the sandbox UI)
+       /arena/view_cmd          String JSON: {"lookat": [x,y,z], "distance", "azimuth", "elevation"} for the free view
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import math
+import os
+import shutil
+import sys
+import time
+
+import mujoco
+import numpy as np
+import rclpy
+from geometry_msgs.msg import Twist, TransformStamped
+from nav_msgs.msg import OccupancyGrid, Odometry
+from PIL import Image as PILImage
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import CompressedImage, Image
+from std_msgs.msg import String
+from tf2_ros import TransformBroadcaster
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from arena.mapdata import RawMap                   # noqa: E402
+from arena.navmap import Navigator, Planner       # noqa: E402
+
+CONTROL_HZ = 10
+VISIT_STEP, SEEN_CELL = 0.25, 0.25
+FRONT_MAX = 5.0
+FOOT_X0, FOOT_X1 = -0.097, 0.097
+MAX_LINEAR, MAX_ANGULAR = 0.6, 2.0
+ACC_LINEAR, ACC_ANGULAR = 1.5, 6.0
+CAM_W, CAM_H, CAM_FOV = 448, 336, 75.0
+CAM_FAR = 20.0
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+
+
+def jstr(d) -> String:
+    m = String()
+    m.data = json.dumps(d, separators=(",", ":"), default=str)
+    return m
+
+
+def rnd(v):
+    if isinstance(v, float):
+        return round(v, 2)
+    if isinstance(v, (list, tuple)):
+        return [rnd(x) for x in v]
+    if isinstance(v, dict):
+        return {k: rnd(x) for k, x in v.items()}
+    return v
+
+
+class SimNode(Node):
+    def __init__(self, a):
+        super().__init__("arena_sim")
+        self.a = a
+        meta = json.load(open(os.path.join(a.scene, "scene.json"), encoding="utf-8"))
+        self.meta = meta
+        self.model = mujoco.MjModel.from_xml_path(os.path.join(a.scene, "scene.xml"))
+        self.data = mujoco.MjData(self.model)
+        self.dt = float(self.model.opt.timestep)
+        self.substeps = int(round(1.0 / CONTROL_HZ / self.dt))
+        sp = meta["spawn_points"][a.spawn or next(iter(meta["spawn_points"]))]
+        self.data.qpos[:3] = [sp["x"], sp["y"], sp["yaw"]]
+        mujoco.mj_forward(self.model, self.data)
+        self.rover = self.model.body("rover").id
+        self.rover_geoms = {g for g in range(self.model.ngeom) if self.model.geom_bodyid[g] == self.rover}
+        self.cam_id = self.model.camera("front").id
+        self.name = "participant"
+
+        # run folder
+        self.run_dir = os.path.abspath(a.out or os.path.join(ROOT, "output", "sandbox_" + time.strftime("%Y%m%d_%H%M%S")))
+        self.agent_dir = os.path.join(self.run_dir, "participant", "agent")
+        os.makedirs(self.agent_dir, exist_ok=True)
+        self.map_dir = os.path.join(self.agent_dir, "map")
+        shutil.copytree(os.path.join(a.scene, "map"), self.map_dir, dirs_exist_ok=True)
+        self.raw_map = RawMap.load(self.map_dir)
+        self.nav = Navigator(Planner(self.raw_map), MAX_LINEAR, MAX_ANGULAR, speed=0.45)
+        self.log_f = open(os.path.join(self.run_dir, "participant", "log.jsonl"), "w", encoding="utf-8", buffering=1)
+        self.tools_f = open(os.path.join(self.run_dir, "participant", "tools.jsonl"), "w", encoding="utf-8")
+        shutil.copyfile(os.path.join(a.scene, "scene.json"), os.path.join(self.run_dir, "scene_ground_truth.json"))
+
+        # renderers (created lazily in the sim thread: OpenGL context)
+        self.cam_r = self.view_r = None
+        self.view = {"lookat": [(meta["bounds"][0] + meta["bounds"][2]) / 2, (meta["bounds"][1] + meta["bounds"][3]) / 2, 0.0],
+                     "distance": max(meta["bounds"][2] - meta["bounds"][0], meta["bounds"][3] - meta["bounds"][1]) * 1.1,
+                     "azimuth": 90.0, "elevation": -70.0}
+
+        # state
+        self.step_i = 0
+        self.sim_time = 0.0
+        self.cmd = [0.0, 0.0]          # ramped (v, w)
+        self.target = [0.0, 0.0]
+        self.manual_until = 0.0
+        self.task = a.task
+        self.human_inbox = []
+        self.visited, self.seen, self.seen_set = [], [], set()
+        self.look_pending, self.look_ready_at, self.look_error = False, 0.0, None
+        self.look_frame = None         # (depth, eye, R) of the last photo
+        self.photo_t = None
+        self.pixel_queries = None
+        self.finished = False
+        self.still_ticks = 0
+        self.bump = False
+        self.collisions = 0
+        self.distance, self.last_xy = 0.0, None
+        self.late = 0
+        self.reports, self.human_log = [], []
+        self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "latency_s": 0.0, "models": []}
+        self.nav_call, self.nav_seen = None, ("idle", None)
+        self.view_sub_t = 0.0
+
+        # ROS
+        self.pub_clock = self.create_publisher(Clock, "/clock", 10)
+        self.pub_odom = self.create_publisher(Odometry, "/odom", 10)
+        self.pub_state = self.create_publisher(String, "/arena/state", 10)
+        self.pub_info = self.create_publisher(String, "/arena/info", LATCHED)
+        self.pub_map = self.create_publisher(OccupancyGrid, "/map", LATCHED)
+        self.pub_rgb = self.create_publisher(Image, "/camera/image_raw", 5)
+        self.pub_depth = self.create_publisher(Image, "/camera/depth", 5)
+        self.pub_live_cam = self.create_publisher(CompressedImage, "/arena/live/camera", 2)
+        self.pub_live_view = self.create_publisher(CompressedImage, "/arena/live/view", 2)
+        self.tf = TransformBroadcaster(self)
+        self.create_subscription(Twist, "/cmd_vel", self.on_twist, 10)
+        self.create_subscription(String, "/arena/action", self.on_action, 10)
+        self.create_subscription(String, "/arena/chat", lambda m: self.human_inbox.append(m.data[:1000]), 10)
+        self.create_subscription(String, "/arena/ui", self.on_ui, 10)
+        self.create_subscription(String, "/arena/view_cmd", self.on_view_cmd, 10)
+        self.publish_map_and_info()
+
+    # ------------------------------------------------------------------ info / map
+    def publish_map_and_info(self):
+        m = self.raw_map
+        g = OccupancyGrid()
+        g.header.frame_id = "map"
+        g.info.resolution = m.res
+        g.info.height, g.info.width = m.occ.shape
+        g.info.origin.position.x, g.info.origin.position.y = m.origin
+        g.info.origin.orientation.w = 1.0
+        g.data = np.where(m.occ, 100, np.where(m.known, 0, -1)).astype(np.int8).ravel().tolist()
+        self.pub_map.publish(g)
+        hfov = math.degrees(2 * math.atan(math.tan(math.radians(CAM_FOV) / 2) * CAM_W / CAM_H))
+        self.info = {"robot_name": self.name, "agent_dir": self.agent_dir, "control_hz": CONTROL_HZ,
+                     "look_cooldown_s": self.a.look_cooldown,
+                     "camera": {"width": CAM_W, "height": CAM_H, "fov_deg": CAM_FOV, "hfov_deg": round(hfov, 1)},
+                     "max_linear": MAX_LINEAR, "max_angular": MAX_ANGULAR, "mode": "realtime",
+                     "map_dir": self.map_dir, "go_to": True, "seed": self.a.seed, "task": self.task,
+                     "scene": self.meta["name"], "run_dir": self.run_dir}
+        self.pub_info.publish(jstr(self.info))
+
+    # ------------------------------------------------------------------ inputs
+    def on_twist(self, m: Twist):
+        lin, ang = float(m.linear.x), float(m.angular.z)
+        if abs(lin) < 1e-6 and abs(ang) < 1e-6:
+            if self.manual_until:
+                self.manual_until = 0.0
+                self.set_velocity(0.0, 0.0)
+            return
+        if not self.manual_until:
+            self.nav.cancel()
+        self.manual_until = time.perf_counter() + 0.6
+        self.set_velocity(lin, ang)
+
+    def on_ui(self, m: String):
+        try:
+            j = json.loads(m.data)
+        except ValueError:
+            return
+        if "goto" in j:
+            x, y = float(j["goto"][0]), float(j["goto"][1])
+            self.manual_until = 0.0
+            self.nav.go((x, y), self.pose())
+            self.tool("go_to", f"[{x:.2f}, {y:.2f}]", "map click")
+            self.human_inbox.append(f"Drive to the map point [{x:.2f}, {y:.2f}] I clicked.")
+        elif "halt" in j:
+            self.manual_until = 0.0
+            self.nav.stop()
+            self.set_velocity(0.0, 0.0)
+            self.tool("cancel", "(map right click)", "stopped")
+            self.human_inbox.append("Stop (map right click).")
+
+    def on_view_cmd(self, m: String):
+        try:
+            self.view.update(json.loads(m.data))
+        except ValueError:
+            pass
+
+    def on_action(self, m: String):
+        """One Action from the brain: velocities hold until the next one, the rest is a one-off order."""
+        try:
+            a = json.loads(m.data)
+        except ValueError:
+            return
+        if self.finished:
+            return
+        if a.get("finish"):
+            ans = a["finish"]
+            a["report"] = {"done": True, **(ans if isinstance(ans, dict) else {} if ans is True else {"answer": str(ans)[:500]})}
+            a["linear"] = a["angular"] = 0.0
+            self.finished = True
+            self.nav.stop()
+            print(f"[robot] finished at {self.sim_time:.1f} s: {a['report']}", flush=True)
+        lin, ang = float(a.get("linear") or 0.0), float(a.get("angular") or 0.0)
+        auto = self.nav.state in ("driving", "turning", "moving")
+        if not self.manual_until and (lin or ang or not auto):    # a zero Action must not stop a running go_to
+            self.set_velocity(lin, ang)
+        if a.get("look"):
+            if self.sim_time + 1e-6 >= self.look_ready_at:
+                self.look_pending = True
+                self.look_ready_at = self.sim_time + self.a.look_cooldown
+                self.tool("look", "", "photo comes with the next obs")
+            else:
+                self.look_error = f"look refused: camera ready in {self.look_ready_at - self.sim_time:.1f} s"
+                self.tool("look", "", self.look_error)
+        if a.get("pixel_to_map"):
+            self.pixel_queries = a["pixel_to_map"]
+        if a.get("usage"):
+            self.add_usage(a["usage"])
+        if not self.manual_until:
+            nav, pose = self.nav, self.pose()
+            before = (nav.state, nav.target)
+            if a.get("cancel"):
+                nav.stop()
+                self.set_velocity(0.0, 0.0)
+                self.tool("cancel", "", nav.text)
+            elif a.get("go_to") is not None:
+                nav.go(a["go_to"], pose)
+                if (nav.state, nav.target) != before:
+                    self.nav_call = ("go_to", a["go_to"])
+            elif a.get("turn"):
+                nav.turn(a["turn"], pose)
+                self.nav_call = ("turn", a["turn"])
+            elif a.get("move"):
+                nav.move(a["move"], pose)
+                self.nav_call = ("move", a["move"])
+            elif a.get("linear") or a.get("angular"):
+                nav.cancel()
+            self.nav_seen = (nav.state, nav.target)
+        if a.get("report"):
+            self.tool("finish" if a.get("finish") else "report", a["report"], "")
+            self.reports.append({"time": self.sim_time, "gt_pose": self.pose(), "report": a["report"]})
+
+    def add_usage(self, u):
+        t = self.usage
+        t["calls"] += 1
+        for k in ("prompt_tokens", "completion_tokens"):
+            try:
+                t[k] += int(u.get(k) or 0)
+            except (TypeError, ValueError):
+                pass
+        try:
+            t["latency_s"] = round(t["latency_s"] + float(u.get("latency_s") or 0.0), 3)
+        except (TypeError, ValueError):
+            pass
+        m = u.get("model")
+        if isinstance(m, str) and m not in t["models"] and len(t["models"]) < 10:
+            t["models"].append(m[:100])
+
+    def tool(self, name, args, result):
+        args = rnd(args)
+        self.tools_f.write(json.dumps({"t": round(self.sim_time, 1), "tool": name, "args": args, "result": result},
+                                      default=str) + "\n")
+        self.tools_f.flush()
+        a = json.dumps(args, default=str) if not isinstance(args, str) else args
+        print(f"[robot] tool @ {self.sim_time:.1f}s: {name}({a}) -> {result}", flush=True)
+
+    # ------------------------------------------------------------------ robot
+    def pose(self):
+        q = self.data.qpos
+        return (float(q[0]), float(q[1]), math.atan2(math.sin(q[2]), math.cos(q[2])))
+
+    def set_velocity(self, lin, ang):
+        self.target = [float(np.clip(lin, -MAX_LINEAR, MAX_LINEAR)), float(np.clip(ang, -MAX_ANGULAR, MAX_ANGULAR))]
+
+    def physics(self, n):
+        """n physics steps: ramp the command, drive the three velocity actuators, step MuJoCo."""
+        d = self.data
+        for k in range(n):
+            (v, w), (tv, tw) = self.cmd, self.target
+            v += min(max(tv - v, -ACC_LINEAR * self.dt), ACC_LINEAR * self.dt)
+            w += min(max(tw - w, -ACC_ANGULAR * self.dt), ACC_ANGULAR * self.dt)
+            self.cmd = [v, w]
+            yaw = d.qpos[2]
+            d.ctrl[0], d.ctrl[1], d.ctrl[2] = v * math.cos(yaw), v * math.sin(yaw), w
+            mujoco.mj_step(self.model, d)
+            if k % 5 == 0 and not self.bump:
+                self.bump = self.touching()
+        self.sim_time += n * self.dt
+
+    def touching(self) -> bool:
+        d, rg = self.data, self.rover_geoms
+        for i in range(d.ncon):
+            c = d.contact[i]
+            if c.dist < 0.0 and (c.geom1 in rg or c.geom2 in rg):
+                return True
+        return False
+
+    def front_m(self) -> float:
+        x, y, yaw = self.pose()
+        c, s = math.cos(yaw), math.sin(yaw)
+        best = FRONT_MAX
+        mask = np.array([0, 0, 0, 1, 0, 0], np.uint8)
+        gid = np.zeros(1, np.int32)
+        for lat in (-0.15, 0.0, 0.15):
+            o = np.array([x + c * FOOT_X1 - s * lat, y + s * FOOT_X1 + c * lat, 0.09])
+            vec = np.array([c, s, 0.0])
+            dist = mujoco.mj_ray(self.model, self.data, o, vec, mask, 1, self.rover, gid)
+            if dist >= 0:
+                best = min(best, dist)
+        return round(best, 2)
+
+    # ------------------------------------------------------------------ camera
+    def render_cam(self):
+        if self.cam_r is None:
+            self.cam_r = mujoco.Renderer(self.model, CAM_H, CAM_W)
+        r = self.cam_r
+        opt = mujoco.MjvOption()
+        opt.geomgroup[:] = 0
+        opt.geomgroup[1] = 1                     # the scene; the rover's own body (group 2) stays out of its camera
+        r.update_scene(self.data, camera="front", scene_option=opt)
+        rgb = r.render().copy()
+        r.enable_depth_rendering()
+        r.update_scene(self.data, camera="front", scene_option=opt)
+        depth = r.render().copy()
+        r.disable_depth_rendering()
+        depth[depth >= CAM_FAR * 0.995] = CAM_FAR
+        eye = self.data.cam_xpos[self.cam_id].copy()
+        R = self.data.cam_xmat[self.cam_id].reshape(3, 3).copy()
+        return rgb, depth.astype(np.float32), eye, R
+
+    def render_view(self):
+        if self.view_r is None:
+            self.view_r = mujoco.Renderer(self.model, 480, 720)
+        v = self.view
+        cam = mujoco.MjvCamera()
+        cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+        cam.lookat[:] = v["lookat"]
+        cam.distance, cam.azimuth, cam.elevation = v["distance"], v["azimuth"], v["elevation"]
+        opt = mujoco.MjvOption()
+        opt.geomgroup[:] = 0
+        opt.geomgroup[1] = opt.geomgroup[2] = 1
+        self.view_r.update_scene(self.data, cam, opt)
+        return self.view_r.render()
+
+    @staticmethod
+    def jpeg(arr, stamp, q=75):
+        b = io.BytesIO()
+        PILImage.fromarray(arr).save(b, format="JPEG", quality=q)
+        m = CompressedImage()
+        m.format = "jpeg"
+        m.data = b.getvalue()
+        return m
+
+    def publish_photo(self, rgb, depth):
+        for pub, arr, enc, step in ((self.pub_rgb, rgb, "rgb8", CAM_W * 3), (self.pub_depth, depth, "32FC1", CAM_W * 4)):
+            m = Image()
+            m.header.stamp = self.stamp(self.sim_time)
+            m.header.frame_id = "camera"
+            m.height, m.width, m.encoding, m.step = CAM_H, CAM_W, enc, step
+            m.data = arr.tobytes()
+            pub.publish(m)
+
+    @staticmethod
+    def stamp(t):
+        from builtin_interfaces.msg import Time
+        return Time(sec=int(t), nanosec=int((t % 1) * 1e9))
+
+    def pixels_to_map(self):
+        qs = self.pixel_queries
+        if self.look_frame is None:
+            return [{"uv": q, "error": "no photo yet: send look first"} for q in qs]
+        depth, eye, R = self.look_frame
+        H, W = depth.shape
+        f = (H / 2) / math.tan(math.radians(CAM_FOV) / 2)
+        out = []
+        for q in qs[:20]:
+            try:
+                u, v = float(q[0]), float(q[1])
+            except (TypeError, ValueError, IndexError):
+                out.append({"uv": q, "error": "use [u, v]: column, row in pixels"})
+                continue
+            if not (0 <= u < W and 0 <= v < H):
+                out.append({"uv": [u, v], "error": f"outside the {W}x{H} photo"})
+                continue
+            d = float(depth[int(v), int(u)])
+            if d >= CAM_FAR * 0.99:
+                out.append({"uv": [u, v], "error": "nothing there (too far)"})
+                continue
+            pc = np.array([(u + 0.5 - W / 2) / f * d, -(v + 0.5 - H / 2) / f * d, -d])
+            pt = eye + R @ pc
+            out.append({"uv": [u, v], "xy": [round(pt[0], 2), round(pt[1], 2)], "z": round(pt[2], 2),
+                        "dist_m": round(float(np.hypot(pt[0] - eye[0], pt[1] - eye[1])), 2)})
+        return out
+
+    # ------------------------------------------------------------------ control tick
+    def control_tick(self):
+        now = time.perf_counter()
+        if self.manual_until and now > self.manual_until:
+            self.manual_until = 0.0
+            self.set_velocity(0.0, 0.0)
+        for _ in range(1):
+            if self.finished and self.human_inbox:
+                self.finished = False
+                print("[robot] sandbox: new message, robot continues", flush=True)
+        pose = self.pose()
+        # photo
+        photo = None
+        if self.look_pending and not self.finished:
+            rgb, depth, eye, R = self.render_cam()
+            self.look_frame = (depth, eye, R)
+            self.photo_t = round(self.sim_time, 3)
+            self.publish_photo(rgb, depth)
+            photo = True
+            self.look_pending = False
+            hfov = math.degrees(2 * math.atan(math.tan(math.radians(CAM_FOV) / 2) * CAM_W / CAM_H))
+            for c in self.raw_map.seen_cells(pose[0], pose[1], pose[2], hfov, cell=SEEN_CELL):
+                if c not in self.seen_set:
+                    self.seen_set.add(c)
+                    self.seen.append(c)
+        # pixels
+        pixels = []
+        if self.pixel_queries:
+            pixels = self.pixels_to_map()
+            res = [p.get("error") or [round(float(v), 2) for v in p["xy"]] + [round(p.get("dist_m") or 0, 1)]
+                   if (p.get("xy") or p.get("error")) else None for p in pixels]
+            self.tool("pixel_to_map", f"{len(self.pixel_queries)} px", f"first [x, y, dist_m] = {res[0] if res else None}")
+        self.pixel_queries = None
+        # bookkeeping
+        if not self.visited or math.hypot(pose[0] - self.visited[-1][0], pose[1] - self.visited[-1][1]) >= VISIT_STEP:
+            self.visited.append((round(pose[0], 3), round(pose[1], 3)))
+        front = self.front_m()
+        human = []
+        for t in self.human_inbox:
+            if t:
+                human.append({"t": round(self.sim_time, 1), "text": t})
+                print(f"[robot] human @ {self.sim_time:.1f} s: {t}", flush=True)
+        self.human_inbox = []
+        self.human_log += human
+        v_lin = float(self.data.qvel[0] * math.cos(pose[2]) + self.data.qvel[1] * math.sin(pose[2]))
+        v_ang = float(self.data.qvel[2])
+        motion = self.motion(v_lin, v_ang, front)
+        state = {"step": self.step_i, "time": round(self.sim_time, 3), "pose": [round(p, 4) for p in pose],
+                 "motion": motion, "front_m": front, "collided": self.bump, "task": self.task,
+                 "nav": self.nav.status(), "visited": self.visited, "seen": self.seen, "human": human,
+                 "pixels": pixels, "photo_t": self.photo_t if photo else None,
+                 "look": {"ready_in_s": math.ceil(max(0.0, self.look_ready_at - self.sim_time - 1e-6) * 100) / 100,
+                          "error": self.look_error},
+                 "finished": self.finished}
+        self.look_error = None
+        nv = self.nav
+        if nv.path and nv.target is not None:
+            state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
+                           "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
+        self.pub_state.publish(jstr(state))
+        self.publish_pose(pose, v_lin, v_ang)
+        self.log_tick(pose, state)
+        # navigation drives the robot between brain messages
+        if not self.manual_until:
+            cmd = nv.step(pose)
+            now_s = (nv.state, nv.target)
+            if self.nav_call:
+                self.tool(*self.nav_call, nv.text)
+                self.nav_call = None
+            elif now_s != self.nav_seen and now_s[0] in ("reached", "blocked"):
+                self.tool("result", nv.cmd or "", nv.text)
+            self.nav_seen = now_s
+            if cmd is not None:
+                self.set_velocity(*cmd)
+        self.bump = False
+        self.step_i += 1
+
+    def motion(self, v, w, front):
+        nav = self.nav
+        auto = nav.state in ("driving", "turning", "moving")
+        cl, ca = self.target
+        manual = not auto and (abs(cl) > 1e-3 or abs(ca) > 1e-3)
+        if (auto or manual) and abs(v) < 0.02 and abs(w) < 0.05:
+            self.still_ticks += 1
+        else:
+            self.still_ticks = 0
+        if self.still_ticks >= CONTROL_HZ:
+            st = "stuck"
+        elif auto:
+            st = nav.state
+        elif manual:
+            st = "manual"
+        elif nav.state in ("reached", "blocked"):
+            st = nav.state
+        else:
+            st = "idle"
+        if auto or nav.state in ("reached", "blocked"):
+            cmd = nav.cmd
+        elif manual:
+            cmd = f"linear {cl:+.2f} angular {ca:+.2f}"
+        else:
+            cmd = None
+        rem = nav.remaining if auto else None
+        return {"state": st, "cmd": cmd, "v": round(v, 2), "w": round(w, 2),
+                "remaining": None if rem is None else round(rem, 2), "front_m": front, "bump": self.bump}
+
+    def publish_pose(self, pose, v, w):
+        t = self.stamp(self.sim_time)
+        c = Clock()
+        c.clock = t
+        self.pub_clock.publish(c)
+        tf = TransformStamped()
+        tf.header.stamp, tf.header.frame_id, tf.child_frame_id = t, "map", "base_link"
+        tf.transform.translation.x, tf.transform.translation.y = pose[0], pose[1]
+        tf.transform.rotation.z, tf.transform.rotation.w = math.sin(pose[2] / 2), math.cos(pose[2] / 2)
+        self.tf.sendTransform(tf)
+        o = Odometry()
+        o.header.stamp, o.header.frame_id, o.child_frame_id = t, "map", "base_link"
+        o.pose.pose.position.x, o.pose.pose.position.y = pose[0], pose[1]
+        o.pose.pose.orientation.z, o.pose.pose.orientation.w = tf.transform.rotation.z, tf.transform.rotation.w
+        o.twist.twist.linear.x, o.twist.twist.angular.z = v, w
+        self.pub_odom.publish(o)
+
+    def log_tick(self, pose, state):
+        if self.last_xy is not None:
+            self.distance += math.hypot(pose[0] - self.last_xy[0], pose[1] - self.last_xy[1])
+        self.last_xy = pose[:2]
+        self.collisions += int(self.bump)
+        rec = {"step": self.step_i, "t": round(self.sim_time, 3), "gt_pose": [round(p, 3) for p in pose],
+               "cmd": [round(self.target[0], 3), round(self.target[1], 3)], "collided": self.bump,
+               "nav": self.nav.state}
+        if "ui" in state:
+            rec["nav_path"], rec["nav_target"] = state["ui"]["nav_path"], state["ui"]["nav_target"]
+        if state["human"]:
+            rec["human"] = state["human"]
+        self.log_f.write(json.dumps(rec) + "\n")
+
+    def live_views(self):
+        """Continuous pictures for the web UI, only while someone is subscribed."""
+        if self.pub_live_view.get_subscription_count():
+            self.pub_live_view.publish(self.jpeg(self.render_view(), 0))
+        if self.pub_live_cam.get_subscription_count():
+            rgb, *_ = self.render_cam()
+            self.pub_live_cam.publish(self.jpeg(rgb, 0))
+
+    # ------------------------------------------------------------------ run
+    def run(self):
+        wall0 = time.perf_counter()
+        ticks = int(self.a.duration * CONTROL_HZ)
+        for _ in range(ticks):
+            rclpy.spin_once(self, timeout_sec=0)
+            self.control_tick()
+            for k in range(2):                        # two half-ticks: smoother live pictures at 20 fps
+                self.physics(self.substeps // 2 if k == 0 else self.substeps - self.substeps // 2)
+                rclpy.spin_once(self, timeout_sec=0)
+                self.live_views()
+                if not self.a.fast:
+                    lag = self.sim_time - (time.perf_counter() - wall0)
+                    if lag > 0:
+                        time.sleep(lag)
+            if self.a.stop_when_finished and self.finished:
+                break
+        return self.summary(time.perf_counter() - wall0)
+
+    def summary(self, wall):
+        s = {"run_dir": self.run_dir, "mode": "realtime", "scene": self.meta["name"],
+             "sim_seconds": round(self.sim_time, 2), "wall_seconds": round(wall, 2),
+             "realtime_factor": round(self.sim_time / max(wall, 1e-6), 3),
+             "robots": {self.name: {"distance_m": round(self.distance, 2), "collision_ticks": self.collisions,
+                                    "final_pose": [round(v, 2) for v in self.pose()], "llm_usage": self.usage,
+                                    "finished": self.finished, "human": self.human_log}},
+             "reports": self.reports}
+        with open(os.path.join(self.run_dir, "summary.json"), "w", encoding="utf-8") as f:
+            json.dump(s, f, indent=2, default=str)
+        return s
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scene", default="build/scenes/office", help="scene package made by tools/world_to_mjcf.py")
+    ap.add_argument("--spawn")
+    ap.add_argument("--task", default="Sandbox: no fixed task. Wait for the human's instructions in obs.human and carry them out.")
+    ap.add_argument("--duration", type=float, default=3600.0, help="simulated seconds")
+    ap.add_argument("--out", help="run folder (default output/sandbox_<time>)")
+    ap.add_argument("--look-cooldown", type=float, default=5.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--fast", action="store_true", help="do not wait for the wall clock (tests)")
+    ap.add_argument("--stop-when-finished", action="store_true")
+    a = ap.parse_args()
+    if not os.path.isabs(a.scene):
+        a.scene = os.path.join(ROOT, a.scene)
+    rclpy.init()
+    node = SimNode(a)
+    print(f"Arena running, output -> {node.run_dir}", flush=True)
+    try:
+        print(json.dumps(node.run(), indent=1, default=str)[:600])
+    except KeyboardInterrupt:
+        node.summary(1.0)
+    finally:
+        node.log_f.close()
+        node.tools_f.close()
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

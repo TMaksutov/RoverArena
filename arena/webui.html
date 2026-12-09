@@ -69,6 +69,6 @@ setInterval(()=>{if(keys.size)drive()},300);
 let drag=null;$('view').onmousedown=e=>{drag=[e.clientX,e.clientY];e.preventDefault()};
 addEventListener('mouseup',()=>drag=null);
 addEventListener('mousemove',e=>{if(!drag)return;view.azimuth-=(e.clientX-drag[0])*.4;view.elevation=Math.max(-89,Math.min(-5,view.elevation-(e.clientY-drag[1])*.3));drag=[e.clientX,e.clientY];post('/api/view',view)});
-let zt=view.distance;$('view').onwheel=e=>{e.preventDefault();zt=Math.min(15,Math.max(.5,zt*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.0012)))};
-(function zoomLoop(){if(Math.abs(zt-view.distance)>.002){view.distance+=(zt-view.distance)*.18;post('/api/view',view)}setTimeout(zoomLoop,33)})();
+let zt=view.distance;$('view').onwheel=e=>{e.preventDefault();zt=Math.min(15,Math.max(.5,zt*Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.0007)))};
+(function zoomLoop(){if(Math.abs(zt-view.distance)>.002){view.distance+=(zt-view.distance)*.5;post('/api/view',view)}setTimeout(zoomLoop,16)})();
 </script></body></html>

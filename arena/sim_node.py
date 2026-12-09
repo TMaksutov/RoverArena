@@ -390,7 +390,7 @@ class SimNode(Node):
         nearest direction with a clear line (the swing is smoothed), else pull the camera in."""
         m, d = self.model, self.data
         if not hasattr(self, "_geomgrp"):
-            self._geomgrp = np.zeros(6, np.uint8); self._geomgrp[3] = 1
+            self._geomgrp = np.zeros(6, np.uint8); self._geomgrp[1] = 1
             self._rover_body = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "rover")
             self._swing, self._reach = 0.0, dist
         gid = np.zeros(1, np.int32)

@@ -19,7 +19,7 @@ ROS 2 interface (all topics in the global namespace; JSON in std_msgs/String whe
                                 pixel_to_map, report, finish, usage) - same fields as arena.agent_api.Action
        /arena/chat              String                   a message from the human (reaches obs.human)
        /arena/ui                String JSON: {"goto": [x, y]} | {"halt": 1}  (map clicks in the sandbox UI)
-       /arena/view_cmd          String JSON: {"lookat": [x,y,z], "distance", "azimuth", "elevation"} for the free view
+       /arena/view_cmd          String JSON: {"azimuth", "elevation", "distance"} chase-camera offsets for the 3D view
 """
 from __future__ import annotations
 
@@ -58,7 +58,6 @@ FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
 ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0
 CAM_W, CAM_H, CAM_FOV = 512, 288, 60.0     # 16:9, about 91 deg wide as before
-CAM_FAR = 20.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
 
@@ -106,6 +105,7 @@ class SimNode(Node):
         self.movable = np.array([m.body(int(m.body_rootid[m.geom_bodyid[k]])).name.startswith("obj") for k in range(m.ngeom)])
         self.rover_geoms = {g for g in range(self.model.ngeom) if self.model.geom_bodyid[g] == self.rover}
         self.cam_id = self.model.camera("front").id
+        self.cam_far = float(m.vis.map.zfar * m.stat.extent)   # far clip plane, m (scene.xml <map zfar> x <statistic extent>)
         self.name = "participant"
 
         # run folder
@@ -142,11 +142,10 @@ class SimNode(Node):
         self.bump = False
         self.collisions = 0
         self.distance, self.last_xy = 0.0, None
-        self.late = 0
         self.reports, self.human_log = [], []
         self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "latency_s": 0.0, "models": []}
         self.nav_call, self.nav_seen = None, ("idle", None)
-        self.view_sub_t = 0.0
+        self.view_t = 0.0              # last time the user orbited the 3D view (the chase camera then holds still)
 
         # ROS
         self.pub_clock = self.create_publisher(Clock, "/clock", 10)
@@ -202,9 +201,11 @@ class SimNode(Node):
 
     def on_ui(self, m: String):
         try:
-            j = json.loads(m.data)
-        except ValueError:
-            return
+            self._on_ui(json.loads(m.data))
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+            print(f"[robot] bad /arena/ui message ignored: {e}", flush=True)
+
+    def _on_ui(self, j):
         if "goto" in j:
             x, y = float(j["goto"][0]), float(j["goto"][1])
             self.manual_until = 0.0
@@ -226,15 +227,19 @@ class SimNode(Node):
             self.view["distance"] = max(0.5, min(15.0, float(j.get("distance", self.view["distance"]))))
             if "azimuth" in j or "elevation" in j:
                 self.view_t = time.perf_counter()
-        except ValueError:
+        except (ValueError, TypeError, AttributeError):
             pass
 
     def on_action(self, m: String):
         """One Action from the brain: velocities hold until the next one, the rest is a one-off order."""
         try:
             a = json.loads(m.data)
-        except ValueError:
-            return
+            if isinstance(a, dict):
+                self._on_action(a)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+            self.tool("error", "bad action ignored", str(e)[:200])
+
+    def _on_action(self, a):
         if self.finished:
             return
         if a.get("finish"):
@@ -257,8 +262,9 @@ class SimNode(Node):
                 self.look_error = f"look refused: camera ready in {self.look_ready_at - self.sim_time:.1f} s"
                 self.tool("look", "", self.look_error)
         if a.get("pixel_to_map"):
-            self.pixel_queries = a["pixel_to_map"]
-        if a.get("usage"):
+            q = a["pixel_to_map"]
+            self.pixel_queries = list(q[:20]) if isinstance(q, list) else [q]   # a bad entry gets an error answer
+        if isinstance(a.get("usage"), dict):
             self.add_usage(a["usage"])
         if not self.manual_until:
             nav, pose = self.nav, self.pose()
@@ -441,9 +447,11 @@ class SimNode(Node):
             self.cam_r = mujoco.Renderer(self.model, CAM_H, CAM_W)
         r = self.cam_r
         self.lamps_near(*self.pose()[:2], shadow=False)
-        opt = mujoco.MjvOption()
-        opt.geomgroup[:] = 0
-        opt.geomgroup[1] = 1                     # the scene; the rover's own body (group 2) stays out of its camera
+        if not hasattr(self, "_cam_opt"):
+            self._cam_opt = mujoco.MjvOption()
+            self._cam_opt.geomgroup[:] = 0
+            self._cam_opt.geomgroup[1] = 1       # the scene; the rover's own body (group 2) stays out of its camera
+        opt = self._cam_opt
         r.update_scene(self.data, camera="front", scene_option=opt)
         r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0      # clean images for the agent: no shadow-map speckle
         rgb = r.render().copy()
@@ -454,7 +462,7 @@ class SimNode(Node):
         r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0
         depth = r.render().copy()
         r.disable_depth_rendering()
-        depth[depth >= CAM_FAR * 0.995] = CAM_FAR
+        depth[depth >= self.cam_far * 0.995] = self.cam_far
         eye = self.data.cam_xpos[self.cam_id].copy()
         R = self.data.cam_xmat[self.cam_id].reshape(3, 3).copy()
         return rgb, depth.astype(np.float32), eye, R
@@ -478,7 +486,7 @@ class SimNode(Node):
 
         if not hasattr(self, "_swing_to"):
             self._swing_to = 0.0
-        busy = time.perf_counter() - getattr(self, "view_t", 0.0) < 1.5
+        busy = time.perf_counter() - self.view_t < 1.5
         if not busy:                     # not while the user orbits the camera: then it only moves in, never swings
             ok = lambda off: free(az + off) >= dist * 0.98
             if not ok(self._swing_to):                       # keep the current swing while it stays clear
@@ -504,7 +512,6 @@ class SimNode(Node):
         x, y, yaw = self.pose()
         cam = mujoco.MjvCamera()
         cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-        cam.lookat[:] = [x, y, 0.12]
         now = time.perf_counter()                        # the view trails the rover's turn like a car-sim chase camera
         if getattr(self, "_cam_yaw", None) is None:
             self._cam_yaw, self._cam_t = yaw, now
@@ -515,11 +522,12 @@ class SimNode(Node):
         cam.distance, cam.elevation, cam.azimuth = dist, v["elevation"], az
         a = math.radians(az)                             # aim ahead of and above the rover: it sits low in the frame
         cam.lookat[:] = [x + 0.18 * dist * math.cos(a), y + 0.18 * dist * math.sin(a), 0.12 + 0.06 * dist]
-        opt = mujoco.MjvOption()
-        opt.geomgroup[:] = 0
-        opt.geomgroup[1] = opt.geomgroup[2] = 1
+        if not hasattr(self, "_view_opt"):
+            self._view_opt = mujoco.MjvOption()
+            self._view_opt.geomgroup[:] = 0
+            self._view_opt.geomgroup[1] = self._view_opt.geomgroup[2] = 1    # scene + rover body
         self.lamps_near(x, y, shadow=True)
-        self.view_r.update_scene(self.data, cam, opt)
+        self.view_r.update_scene(self.data, cam, self._view_opt)
         return self.view_r.render()
 
     def lens(self, rgb):
@@ -533,22 +541,19 @@ class SimNode(Node):
                 dx, dy = px / W - 0.5, py / H - 0.5
                 f = (1.0 + k * ((dx * a) ** 2 + dy * dy)) / (1.0 + k * rmax2)
                 return (0.5 + dx * f) * W, (0.5 + dy * f) * H
-            nx, ny = 12, 7
+            nx, ny, k = 12, 7, 0.25
             self._lens_mesh = []
-            for k in (0.25,):
-                mesh = []
-                for j in range(ny):
-                    for i in range(nx):
-                        x0, x1 = W * i // nx, W * (i + 1) // nx
-                        y0, y1 = H * j // ny, H * (j + 1) // ny
-                        quad = src(x0, y0, k) + src(x0, y1, k) + src(x1, y1, k) + src(x1, y0, k)
-                        mesh.append(((x0, y0, x1, y1), quad))
-                self._lens_mesh.append(mesh)
+            for j in range(ny):
+                for i in range(nx):
+                    x0, x1 = W * i // nx, W * (i + 1) // nx
+                    y0, y1 = H * j // ny, H * (j + 1) // ny
+                    quad = src(x0, y0, k) + src(x0, y1, k) + src(x1, y1, k) + src(x1, y0, k)
+                    self._lens_mesh.append(((x0, y0, x1, y1), quad))
             self._lens_hw = (H, W)
-        return PILImage.fromarray(rgb).transform((W, H), PILImage.MESH, self._lens_mesh[0], resample=PILImage.BILINEAR)
+        return PILImage.fromarray(rgb).transform((W, H), PILImage.MESH, self._lens_mesh, resample=PILImage.BILINEAR)
 
     @staticmethod
-    def jpeg(arr, stamp, q=80):
+    def jpeg(arr, q=80):
         b = io.BytesIO()
         (arr if isinstance(arr, PILImage.Image) else PILImage.fromarray(arr)).save(b, format="JPEG", quality=q)
         m = CompressedImage()
@@ -588,7 +593,7 @@ class SimNode(Node):
                 out.append({"uv": [u, v], "error": f"outside the {W}x{H} photo"})
                 continue
             d = float(depth[int(v), int(u)])
-            if d >= CAM_FAR * 0.99:
+            if d >= self.cam_far * 0.99:
                 out.append({"uv": [u, v], "error": "nothing there (too far)"})
                 continue
             pc = np.array([(u + 0.5 - W / 2) / f * d, -(v + 0.5 - H / 2) / f * d, -d])
@@ -603,10 +608,9 @@ class SimNode(Node):
         if self.manual_until and now > self.manual_until:
             self.manual_until = 0.0
             self.set_velocity(0.0, 0.0)
-        for _ in range(1):
-            if self.finished and self.human_inbox:
-                self.finished = False
-                print("[robot] sandbox: new message, robot continues", flush=True)
+        if self.finished and self.human_inbox:
+            self.finished = False
+            print("[robot] sandbox: new message, robot continues", flush=True)
         pose = self.pose()
         # photo
         photo = None
@@ -656,7 +660,8 @@ class SimNode(Node):
         if nv.path and nv.target is not None:
             state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
                            "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
-        state["ui_scan"] = self.scan_objects(pose)
+        if self.pub_live_view.get_subscription_count():      # only the web map shows it: skip in headless runs
+            state["ui_scan"] = self.scan_objects(pose)
         self.pub_state.publish(jstr(state))
         self.publish_pose(pose, v_lin, v_ang)
         self.log_tick(pose, state)
@@ -738,9 +743,9 @@ class SimNode(Node):
     def live_views(self):
         """Continuous pictures for the web UI, only while someone is subscribed."""
         if self.pub_live_view.get_subscription_count():
-            self.pub_live_view.publish(self.jpeg(self.render_view(), 0))
+            self.pub_live_view.publish(self.jpeg(self.render_view()))
         if self.pub_live_cam.get_subscription_count():
-            self.pub_live_cam.publish(self.jpeg(self.lens(self.render_cam(depth=False)), 0))
+            self.pub_live_cam.publish(self.jpeg(self.lens(self.render_cam(depth=False))))
 
     # ------------------------------------------------------------------ run
     def run(self):
@@ -793,10 +798,11 @@ def main():
     rclpy.init()
     node = SimNode(a)
     print(f"Arena running, output -> {node.run_dir}", flush=True)
+    wall0 = time.perf_counter()
     try:
         print(json.dumps(node.run(), indent=1, default=str)[:600])
     except KeyboardInterrupt:
-        node.summary(1.0)
+        node.summary(time.perf_counter() - wall0)
     finally:
         node.log_f.close()
         node.tools_f.close()

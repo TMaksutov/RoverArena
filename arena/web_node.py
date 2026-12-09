@@ -63,6 +63,8 @@ class Web(Node):
             self.bumps += int(hit and not getattr(self, "_hit", False))     # count each new contact once
             self._hit = hit
             s["bumps"] = self.bumps
+            s.pop("seen", None)                      # the page does not draw these: smaller polls
+            s["visited"] = s.get("visited", [])[-200:]
             self.state = s
 
     def add(self, kind, text):
@@ -175,7 +177,8 @@ def make_handler(node: Web):
             if p == "/api/config":
                 return self.send({"scenes": scenes(), "agents": agents()})
             if p == "/api/state":
-                since = int(q.split("since=")[1]) if "since=" in q else 0
+                m = re.search(r"since=(\d+)", q)
+                since = int(m.group(1)) if m else 0
                 with node.lock:
                     return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state,
                                       "events": node.events[since:], "next": len(node.events)})
@@ -224,7 +227,6 @@ def main():
     node = Web()
     threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
     port = int(os.environ.get("ARENA_UI_PORT", "8080"))
-    ThreadingHTTPServer.daemon_threads = True
     srv = Server(("127.0.0.1", port), make_handler(node))
     # the two endless MJPEG streams get their own port: a browser allows only 6 connections per host:port, and
     # streams sharing the API port made every drag, zoom and key press wait in a queue

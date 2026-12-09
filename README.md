@@ -1,24 +1,56 @@
 # RoverArena (ROS 2 + MuJoCo)
 
-A testbed for robot "brains" (LLM/VLM agents, classic algorithms) on one standard wheeled robot.
-Physics and cameras: **MuJoCo**. Everything talks over **ROS 2 Humble** topics (RoboStack, native on Windows).
+![screenshot](docs/screenshot.jpg)
+
+A testbed for robot "brains" (LLM/VLM agents, classic algorithms) on one standard wheeled robot in scanned homes.
+Physics and cameras use **MuJoCo**. All the parts talk over **ROS 2 Humble** topics (RoboStack, native on Windows).
 Branch `ros2-mujoco`, local only.
 
 ## Run
 
-1. `setup.bat` (once): creates the ROS 2 + MuJoCo environment in `C:\r4`. Put your OpenRouter key in `.env` for LLM agents.
-2. `start.bat`: converts scenes on first run (`tools/convert_all.py`), opens http://localhost:8080.
-   Pick a scene and an agent, Start. Chat, click the map (right click stops), arrow keys drive.
+1. `setup.bat` (once): creates the ROS 2 + MuJoCo env in `C:\r4` and downloads the household objects
+   (Poly Haven, CC0, about 45 MB). Put your OpenRouter key in `.env` if you want to use the LLM agents.
+2. `start.bat`: converts the scenes on the first run (`tools/convert_all.py`, 1–2 min), then opens
+   http://localhost:8080 and starts the default demo (long house + `map_explorer`).
 
-Headless (batches, future benchmark server):
-`python tools/run_headless.py --scene build/scenes/office --agent agents/map_explorer/agent.py --duration 120 --out output/run1`
-writes `summary.json` (distance, collisions, LLM usage, reports).
+In the UI:
+- **Map**: click to go, right click to stop.
+- **Arrow keys**: drive.
+- **3D view**: drag to orbit, mouse wheel to zoom.
+- **Chat**: the box under the left log.
+
+Blue dots on the map are lidar hits on movable objects the rover can currently see.
+
+Rebuild the scenes after changing the converter or the rover:
+
+```powershell
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\convert_all.py
+```
+
+Headless runs (for batches and the future benchmark server):
+
+```powershell
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/map_explorer/agent.py --duration 120 --out output/run1
+```
+
+Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus per-tick logs.
 
 ## Parts
-- `tools/world_to_mjcf.py`: scene (office, scans) -> MJCF package in `build/scenes/<name>/` (meshes, collision boxes, rover, map).
-- `arena/sim_node.py`: MuJoCo simulation node (real time). Topic list in its docstring: `/clock /tf /odom /map /cmd_vel /camera/image_raw /camera/depth /arena/{info,state,action,chat,ui}`.
-- `arena/agent_node.py`: runs an `agents/<name>/agent.py` (`BaseAgent.act(obs) -> Action`) as a ROS node. Any node using the same topics is a valid agent.
-- `arena/web_node.py` + `webui.html`: the web UI. `arena/navmap.py`: A* `go_to`. `arena/world.py`, `arena/scenes/`: used only by the converter.
+
+| Path | What |
+|---|---|
+| `arena/sim_node.py` | MuJoCo simulation node, real time; its docstring lists the ROS interface |
+| `arena/agent_node.py`, `arena/agent_api.py` | run `agents/<name>/agent.py` (`act(obs) -> Action`) as a ROS node |
+| `arena/web_node.py`, `arena/webui.html` | web UI (API on :8080, video streams on :8081) |
+| `arena/navmap.py`, `arena/mapdata.py` | A* `go_to`, map files (ROS map_server format) |
+| `tools/world_to_mjcf.py`, `tools/convert_all.py` | scene sources → MJCF packages in `build/scenes/` |
+| `tools/get_objects.py` | download the household objects |
+| `tools/check_env.py` | quick check: a ROS node starts and MuJoCo renders offscreen |
+| `arena/world.py`, `arena/scenes/` | office/scan builders, used only by the converter |
+
+Docs: [docs/README.md](docs/README.md) covers the architecture, writing agents, and notes on MuJoCo, ROS 2 and the assets.
 
 ## Later
-Dockerfile for the server, benchmarking server (sequential headless runs, fixed seeds), remaining Jazzy/Nav2 options, lockstep mode.
+
+Dockerfile for the server, a benchmarking server (sequential headless runs, fixed seeds), lockstep mode,
+and objects in the other scenes.

@@ -467,7 +467,7 @@ def convert(map_json, out):
   <compiler balanceinertia="true" angle="radian" meshdir="." texturedir="."/>
   <option timestep="0.004" gravity="0 0 0" integrator="implicitfast"/>
   <statistic extent="6"/>
-  <visual><map znear="0.0033" zfar="3.4" shadowscale="0.6"/><global offwidth="1280" offheight="960"/><quality shadowsize="4096" offsamples="8"/>
+  <visual><map znear="0.0033" zfar="8.4" shadowscale="0.6"/><global offwidth="1280" offheight="960"/><quality shadowsize="4096" offsamples="8"/>
     <headlight ambient="{'0.3 0.3 0.3' if flat else '0.22 0.22 0.23'}" diffuse="0 0 0" specular="0 0 0"/></visual>
   <asset>
     <material name="lampshade" rgba="1 0.97 0.9 1" emission="1"/>

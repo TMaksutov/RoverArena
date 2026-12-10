@@ -57,7 +57,7 @@ FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
 ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0      # speeding up, m/s^2 and rad/s^2
 BRAKE_LINEAR, BRAKE_ANGULAR = 5.0, 60.0   # slowing down: stops within ~5 cm / ~2 deg after the key is let go
-CAM_W, CAM_H, CAM_FOV = 512, 288, 60.0     # 16:9, about 91 deg wide as before
+CAM_W, CAM_H, CAM_FOV = 640, 480, 75.0     # 4:3; 75 deg high = about 91 deg wide
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
 
@@ -90,6 +90,7 @@ class SimNode(Node):
         meta = json.load(open(os.path.join(a.scene, "scene.json"), encoding="utf-8"))
         self.meta = meta
         self.model = mujoco.MjModel.from_xml_path(os.path.join(a.scene, "scene.xml"))
+        self.model.cam_fovy[self.model.camera("front").id] = CAM_FOV      # also for scenes converted earlier
         self.data = mujoco.MjData(self.model)
         self.dt = float(self.model.opt.timestep)
         self.substeps = int(round(1.0 / CONTROL_HZ / self.dt))

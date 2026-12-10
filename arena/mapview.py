@@ -4,7 +4,7 @@ import math
 import os
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from arena.mapdata import load_map
 
@@ -17,6 +17,23 @@ class MapView:
         self.scale = max(1, size // max(self.rows, cols))               # picture pixels per map pixel
         base = Image.fromarray(255 - np.asarray(img))                   # black floor, white walls
         self.base = base.resize((cols * self.scale, self.rows * self.scale), Image.NEAREST).convert("RGB")
+        self._grid()
+
+    def _grid(self):
+        """Thin lines with their x and y in metres, like on the web page."""
+        pen, font = ImageDraw.Draw(self.base), ImageFont.load_default(14)
+        wide, high = self.base.size
+        (x1, y1), step = self.world(wide, 0), 5
+        if max(x1 - self.x0, y1 - self.y0) <= 20:
+            step = 1
+        for x in range(math.ceil(self.x0 / step) * step, int(x1) + 1, step):
+            u = self.pixel(x, self.y0)[0]
+            pen.line([(u, 0), (u, high)], fill=(50, 80, 150))
+            pen.text((u + 2, high - 16), str(x), fill=(130, 170, 255), font=font)
+        for y in range(math.ceil(self.y0 / step) * step, int(y1) + 1, step):
+            v = self.pixel(self.x0, y)[1]
+            pen.line([(0, v), (wide, v)], fill=(50, 80, 150))
+            pen.text((2, v - 16), str(y), fill=(130, 170, 255), font=font)
 
     def pixel(self, x: float, y: float):
         return ((x - self.x0) / self.res * self.scale, (self.rows - (y - self.y0) / self.res) * self.scale)

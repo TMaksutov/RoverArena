@@ -64,9 +64,14 @@ let inv=null;mapImg.onload=()=>{inv=document.createElement('canvas');inv.width=m
  const c=inv.getContext('2d');c.drawImage(mapImg,0,0)};
 function draw(){const W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}ctx.fillStyle='#c3c7cd';ctx.fillRect(0,0,W,H);
  if(info&&inv&&info.map_origin){const w=inv.width,h=inv.height,res=info.map_res;
-  const s=Math.min(W/w,H/h),ox=(W-w*s)/2,oy=(H-h*s)/2;M={s,ox,oy,res,x0:info.map_origin[0],y0:info.map_origin[1],h};
+  const s=Math.min((W-48)/w,(H-44)/h),ox=(W-w*s)/2,oy=(H-h*s)/2;M={s,ox,oy,res,x0:info.map_origin[0],y0:info.map_origin[1],h};
   ctx.imageSmoothingEnabled=false;ctx.globalCompositeOperation='multiply';ctx.drawImage(inv,ox,oy,w*s,h*s);ctx.globalCompositeOperation='source-over';   // white floor takes the grey of the page
   const P=(x,y)=>[ox+(x-M.x0)/res*s,oy+(h-(y-M.y0)/res)*s];
+  const g=Math.max(w,h)*res>20?5:1,X1=M.x0+w*res,Y1=M.y0+h*res;      // grid with x and y in metres, as in the position
+  ctx.strokeStyle='rgba(30,70,170,.35)';ctx.fillStyle='#14388a';ctx.lineWidth=1;ctx.font='10px system-ui';ctx.beginPath();
+  for(let x=Math.ceil(M.x0/g)*g;x<=X1;x+=g){const a=P(x,M.y0),b=P(x,Y1);ctx.moveTo(...a);ctx.lineTo(...b);ctx.textAlign='center';ctx.fillText(x,a[0],a[1]+11)}
+  for(let y=Math.ceil(M.y0/g)*g;y<=Y1;y+=g){const a=P(M.x0,y),b=P(X1,y);ctx.moveTo(...a);ctx.lineTo(...b);ctx.textAlign='right';ctx.fillText(y,a[0]-3,a[1]+3)}
+  ctx.stroke();ctx.textAlign='left';ctx.fillText('x →',P(X1,M.y0)[0]+3,P(X1,M.y0)[1]+11);ctx.fillText('↑ y',P(M.x0,Y1)[0]-16,P(M.x0,Y1)[1]-4);
   if(st){ctx.lineWidth=1;
    if(st.ui){ctx.strokeStyle='#3d3';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();ctx.setLineDash([])}
    const q=P(st.pose[0],st.pose[1]),k=Math.max(1,16/(0.194/res*s));const L=0.194/res*s*k,Wd=0.168/res*s*k;   // true size, at least 16 px

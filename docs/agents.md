@@ -22,7 +22,9 @@ readable by the agent). That server is not built yet.
 
 Write only `step(robot)`. It runs when there is something to decide: the human gave a goal, the robot stands still,
 all commands are done and there is a fresh photo. `StepAgent` listens to the chat (a message starting with "stop"
-stops), keeps `self.goal` and `self.history`, runs the commands one after another, stops on a bump and takes photos.
+stops), keeps `self.goal`, runs the commands one after another, stops on a bump and takes photos.
+It remembers nothing for you: `self.events` holds only what happened since your last `step()` (human messages,
+commands that ran, why one failed). Memory is your agent's job.
 
 The AI answers with one or **several** tool calls; `return self.do(calls, usage)` runs them in order. The tool list is `TOOLS` from `arena.agent_api`; the commands:
 
@@ -32,9 +34,9 @@ The AI answers with one or **several** tool calls; `return self.do(calls, usage)
 | `turn` | side, degrees | side is "left" or "right" |
 | `photo_click` | u, v (0–1000) | drive to a point seen in the photo |
 | `map_click` | u, v (0–1000) | drive to a point on the map picture |
-| `done` | text | stop, tell the human, report the task as finished (a question to the human also ends the task) |
+| `say` | text | stop, tell the human, report the task as finished (a question to the human also ends the task) |
 
-Every tool also has `saw`: what the AI sees in the photo. It is logged and kept in `history`.
+Every tool also has `saw`: what the AI sees in the photo. It is logged; remembering it is up to your agent.
 
 If a drive is blocked or the robot bumps, the rest of the commands is dropped and `step` runs again.
 
@@ -104,7 +106,7 @@ The AI is asked with standard LLM tool calling:
 ```python
 from arena.llm import think, tool
 
-TOOLS = [tool("turn", "turn; left is positive, right is negative", degrees="number"), tool("done", "you are done", text="string")]
+TOOLS = [tool("turn", "turn; left is positive, right is negative", degrees="number"), tool("say", "tell the human and stop", text="string")]
 calls, usage = think("turn to the door", obs.rgb, tools=TOOLS, thinking=False)
 ```
 

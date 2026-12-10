@@ -35,7 +35,7 @@ TOOLS = [
     tool("turn", 'turn on the spot; side is "left" or "right"', saw="string", side="string", degrees="number"),
     tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
     tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
-    tool("done", "talk to the human and stop: answer a greeting or question, say what you did, or ask", saw="string", text="string"),
+    tool("say", "talk to the human and stop: answer a greeting or question, say what you did, or ask", saw="string", text="string"),
 ]
 
 
@@ -114,14 +114,15 @@ class StepAgent(BaseAgent):
 
     step() runs when there is something to decide: the human gave a goal, the robot stands still, all commands are
     done and there is a fresh photo. This class does the rest: listens to the chat (a message starting with "stop"
-    stops), keeps self.goal and self.history, runs the commands one after another, stops on a bump, takes photos.
-    The commands are TOOLS (above).
+    stops), keeps self.goal, runs the commands one after another, stops on a bump, takes photos.
+    The commands are TOOLS (above). It remembers nothing for you: self.events is only what happened since your last
+    step() (what the human said, the commands that ran, why one failed). Keeping a memory is your agent's job.
     """
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
         self.goal = None            # what the human wants; None = not read yet, "" = nothing to do
-        self.history = ""           # what the human said and what you did, newest last
+        self.events = []            # tool results and human messages since the last step()
         self._queue = []            # commands still to run
         self._short = ""
         self._sent, self._bumped, self._sizes = None, False, {}
@@ -131,24 +132,23 @@ class StepAgent(BaseAgent):
 
     def do(self, calls: list, usage: Optional[dict] = None) -> Action:
         """The AI's tool calls [(name, args), ...]: they run in this order, each after the one before."""
-        self._queue, self._sent = [], None
+        self._queue, self._sent, self.events = [], None, []
         saw = ""
         for name, args in calls:
             said = str(args.pop("saw", ""))[:200]           # every command also says what is in the photo
             saw = saw or said
             self._queue.append((name, args))
         if saw:
-            self._remember(f"you saw: {saw}")
             print(f"sees: {saw}", flush=True)
         return Action(usage=usage)
 
-    def _remember(self, line: str) -> None:
-        self.history = (self.history + "\n" + line)[-600:]
+    def _note(self, line: str) -> None:
+        self.events = (self.events + [line])[-20:]
 
     def _give_up(self, why: str) -> None:
         """A command failed: forget the rest and let step() decide again."""
         self._queue = []
-        self._remember(why)
+        self._note(why)
         print(f"failed: {why}", flush=True)
 
     def act(self, robot: Observation) -> Action:
@@ -156,11 +156,11 @@ class StepAgent(BaseAgent):
         if self.goal is None:
             self.goal = robot.task
             if self.goal:
-                self._remember(f"human: {self.goal}")
+                self._note(f"human: {self.goal}")
         if robot.human:
             self._short = ""
             text = robot.human[-1]["text"]
-            self._remember(f"human: {text}")
+            self._note(f"human: {text}")
             self.goal, self._queue = "" if text.lower().startswith("stop") else text, []
             return Action(cancel=True)
         if not self.goal:
@@ -181,24 +181,24 @@ class StepAgent(BaseAgent):
         if self._sent is not None and robot.nav.get("state") == "blocked":
             self._sent = None
             self._queue = []                                    # the sim already logged why
-            self._remember(f"failed: {robot.nav.get('text', 'the way is blocked')}")
+            self._note(f"failed: {robot.nav.get('text', 'the way is blocked')}")
         if self._queue:
             self._sent = robot.time
             return self._command(robot, *self._queue.pop(0))
         if self._sent is not None:                              # tell the AI, so it does not do it twice
             self._sent = None
-            self._remember("(carried out)")
+            self._note("(all of that is carried out. If it is what the human asked, now only call say)")
         if robot.rgb is None:
             return Action(look=robot.look.get("ready_in_s") == 0)
         self._sizes = {"photo_click": robot.rgb.shape, "map_click": getattr(robot.map, "shape", None)}
         return self.step(robot)
 
     def _command(self, robot: Observation, name: str, args: dict) -> Action:
-        self._remember(f"you: {name} {args}")     # only what was really started
+        self._note(f"you: {name} {args}")     # only what was really started
         try:
-            if name == "done":
+            if name == "say":
                 self.goal, self._queue = "", []
-                text, note, self._short = str(args.get("text") or "done"), self._short, ""
+                text, note, self._short = str(args.get("text") or "OK"), self._short, ""
                 return Action(finish=f"{text} (But {note}.)" if note else text)
             if name == "turn":
                 side = {"left": 1, "right": -1}[str(args["side"]).lower()]     # Action.turn: + = left
@@ -208,7 +208,7 @@ class StepAgent(BaseAgent):
                 free = max(0.0, round(robot.front_m - 0.2, 2))   # never trust the AI blindly
                 if meters > free:                                # drive only as far as there is room
                     note = f"something is in the way, only {free:.1f} m free ahead"
-                    self._remember(note)
+                    self._note(note)
                     print(f"{'failed' if free < 0.1 else 'shortened'}: {note}", flush=True)
                     if free < 0.1:
                         self.goal, self._queue = "", []

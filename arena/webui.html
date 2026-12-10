@@ -45,8 +45,7 @@ async function poll(){try{let r=await (await fetch('/api/state?since='+next)).js
   run=r.run;if(next){next=0;r=await (await fetch('/api/state?since=0')).json()}}
  st=r.state;
  if(st)$('tele').textContent=`position ${st.pose[0].toFixed(1)}, ${st.pose[1].toFixed(1)}
-free ahead ${st.front_m} m
-last drive: ${((st.nav&&st.nav.text)||'-').replace(/([+-])(\d+) deg/,(m,s,d)=>(s==='+'?'left ':'right ')+d+'°')}`;   // telemetry: refreshed, not logged
+free ahead ${st.front_m} m`;   // telemetry: refreshed, not logged
  if(r.running&&document.activeElement!==$('agent')&&$('agent').value!==r.agent){$('agent').value=r.agent;mode()}   // e.g. after a page reload
  if(r.info&&JSON.stringify(r.info)!==lastInfo){lastInfo=JSON.stringify(r.info);info=r.info;if(info.camera)$('camres').textContent='agent photo '+info.camera.width+'×'+info.camera.height+', '+info.camera.fov_deg+'° FOV';mapImg.src='/map.png?'+Date.now();startStreams()}
  for(const e of r.events){const inp=e.kind==='rules'||/^\[robot\] human:/.test(e.text),side=inp?'login':'logout',box=$(side);

@@ -38,6 +38,7 @@ class Web(Node):
         self.jpg = {"view": None, "cam": None}
         self.frame = threading.Condition()           # MJPEG writers wait on it: a new frame goes out at once
         self.events, self.procs, self.run_dir, self.ever, self.run_id, self.bumps = [], [], None, False, 0, 0
+        self.agent = ""
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
         self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
@@ -85,7 +86,7 @@ class Web(Node):
             sim += ["--spawn", req["spawn"]]
         if req.get("text"):
             sim += ["--task", req["text"]]
-        self.events, self.info, self.state, self.bumps = [], None, None, 0
+        self.events, self.info, self.state, self.bumps, self.agent = [], None, None, 0, ""
         self.run_id += 1
         self.procs = [self._spawn(sim, env, "sim")]
         self.add("sys", f"--- started {scene}")
@@ -99,6 +100,7 @@ class Web(Node):
             return
         self._kill(self.procs[1:])
         del self.procs[1:]
+        self.agent = agent if agent in agents() else ""
         self.pub_ui.publish(String(data=json.dumps({"halt": "quiet"})))   # drop what the old agent was driving
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
@@ -194,7 +196,7 @@ def make_handler(node: Web):
                 m = re.search(r"since=(\d+)", q)
                 since = int(m.group(1)) if m else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state,
+                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")

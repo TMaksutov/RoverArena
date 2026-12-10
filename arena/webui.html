@@ -1,6 +1,6 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>RoverArena</title>
-<style>.lg{overflow-x:hidden;overflow-y:auto;overflow-wrap:anywhere;min-width:0;padding:0 6px 4px;font:12px monospace;min-height:0}.lg .tag{position:sticky;top:0;display:block;background:#c3c7cd;padding:3px 0;margin:0 -6px 2px;padding-left:6px;opacity:.8}
+<style>.lg .me{font-weight:bold}.lg{padding-top:4px!important;overflow-x:hidden;overflow-y:auto;overflow-wrap:anywhere;min-width:0;padding:0 6px 4px;font:12px monospace;min-height:0}.lg .tag{position:sticky;top:0;display:block;background:#c3c7cd;padding:3px 0;margin:0 -6px 2px;padding-left:6px;opacity:.8}
 .keypad{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:5;display:grid;grid-template-columns:repeat(3,26px);gap:3px;pointer-events:none}.keypad b{height:24px;line-height:24px;text-align:center;font-size:13px;color:#ddd;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:5px}.keypad b.on{background:rgba(255,170,40,.85);color:#000;border-color:#ffb040}
 body{margin:0;font:14px system-ui,sans-serif;background:#9aa0a8;color:#161b22;display:grid;grid-template-columns:calc((100vh - 24px)/2*16/9) 1fr;grid-template-rows:1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
 header{padding:6px 10px;flex-wrap:wrap;background:#c3c7cd;border:1px solid #848b95;border-radius:8px;display:flex;gap:8px;align-items:center}
@@ -18,7 +18,7 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-ra
  <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><span id="st"></span>
 </header><div class="pane"><canvas id="map"></canvas><span class="tag">Map<span id="maptip">: click = go, right click = stop</span></span></div></div>
 <div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><img id="view" alt=""><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
-<div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div style="display:flex;flex-direction:column;min-height:0;min-width:0"><select id="agent" style="margin:4px" title="Agent"></select><div id="tele" style="margin:0 4px 4px;padding:2px 6px;border:1px solid #889;border-radius:4px;font-size:12px;white-space:pre-wrap;overflow:auto;max-height:55%;flex:none;display:none"></div><div id="login" class="lg" style="flex:1"><span class="tag">Input to the agent: your messages</span></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"><span class="tag">Output from the agent: actions, system</span></div></div>
+<div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div style="display:flex;flex-direction:column;min-height:0;min-width:0"><select id="agent" style="margin:4px" title="Agent"></select><div id="tele" style="margin:0 4px 4px;padding:2px 6px;border:1px solid #889;border-radius:4px;font-size:12px;white-space:pre-wrap;overflow:auto;max-height:55%;flex:none;display:none"></div><div id="login" class="lg" style="flex:1"></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"></div></div>
 <script>
 const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-15,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
@@ -47,11 +47,11 @@ async function poll(){try{let r=await (await fetch('/api/state?since='+next)).js
  if($('tele').textContent!==(r.now||''))$('tele').textContent=r.now||'';$('tele').style.display=r.now?'':'none';   // exactly what the agent told the AI the last time it asked
  if(r.running&&document.activeElement!==$('agent')&&$('agent').value!==r.agent){$('agent').value=r.agent;mode()}   // e.g. after a page reload
  if(r.info&&JSON.stringify(r.info)!==lastInfo){lastInfo=JSON.stringify(r.info);info=r.info;if(info.camera)$('camres').textContent='agent photo '+info.camera.width+'×'+info.camera.height+', '+info.camera.fov_deg+'° FOV';mapImg.src='/map.png?'+Date.now();startStreams()}
- for(const e of r.events){const inp=/^\[robot\] human:/.test(e.text),side=inp?'login':'logout',box=$(side);
-  const txt=e.text.replace(/^\[robot\] /,''),key=txt.replace(/[\d.]+ ?s/g,'');const L=lastLine[side];
-  if(L&&L.key===key){L.n++;L.c.textContent='×'+L.n;continue}       // the same line again: count it instead of repeating it
-  const d=document.createElement('div');d.className=e.kind;d.textContent=txt;const c=document.createElement('span');c.className='n';d.appendChild(c);
-  lastLine[side]={key,n:1,c};const stick=box.scrollTop+box.clientHeight>=box.scrollHeight-30;box.appendChild(d);while(box.children.length>600)box.children[1].remove();if(stick)box.scrollTop=1e9}
+ for(const e of r.events){const inp=/^\[robot\] (human|says):/.test(e.text),side=inp?'login':'logout',box=$(side);
+  const txt=e.text.replace(/^\[robot\] /,'').replace(/^human:/,'you:').replace(/^says:/,'robot:'),key=txt.replace(/[\d.]+ ?s/g,'');const L=lastLine[side];
+  if(!inp&&L&&L.key===key){L.n++;L.c.textContent='×'+L.n;continue}       // the same line again: count it instead of repeating it
+  const d=document.createElement('div');d.className=/^you:/.test(txt)?'me':e.kind;d.textContent=txt;const c=document.createElement('span');c.className='n';d.appendChild(c);
+  lastLine[side]={key,n:1,c};const stick=box.scrollTop+box.clientHeight>=box.scrollHeight-30;box.appendChild(d);while(box.children.length>600)box.children[0].remove();if(stick)box.scrollTop=1e9}
 next=r.next;
  $('st').textContent=r.running?(st?`t=${st.time.toFixed(0)}s · ${st.motion.state} · bumps ${st.bumps||0}`:'starting...'):'stopped';
 }catch(e){}setTimeout(poll,100)}poll();

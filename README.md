@@ -1,5 +1,7 @@
 # RoverArena (ROS 2 + MuJoCo)
 
+![RoverArena: write an AI agent, let it drive](docs/banner.jpg)
+
 ![screenshot](docs/screenshot.jpg)
 
 A testbed for robot "brains" (LLM/VLM agents, classic algorithms) on one standard wheeled robot in scanned homes.

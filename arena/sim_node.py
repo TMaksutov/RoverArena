@@ -123,6 +123,7 @@ class SimNode(Node):
         shutil.copytree(os.path.join(a.scene, "map"), self.map_dir, dirs_exist_ok=True)
         self.raw_map = RawMap.load(self.map_dir)
         self.nav = Navigator(Planner(self.raw_map), MAX_LINEAR, MAX_ANGULAR, speed=0.45)
+        self.route = []                # places still to visit after this one (Ctrl+click on the web map)
         self.log_f = open(os.path.join(self.run_dir, "participant", "log.jsonl"), "w", encoding="utf-8", buffering=1)
         self.tools_f = open(os.path.join(self.run_dir, "participant", "tools.jsonl"), "w", encoding="utf-8")
         shutil.copyfile(os.path.join(a.scene, "scene.json"), os.path.join(self.run_dir, "scene_ground_truth.json"))
@@ -202,6 +203,7 @@ class SimNode(Node):
             return
         if not self.manual_until:
             self.nav.cancel()
+            self.route = []
         self.manual_until = time.perf_counter() + 0.6
         self.set_velocity(lin, ang)
 
@@ -215,10 +217,15 @@ class SimNode(Node):
         if "goto" in j:
             x, y = float(j["goto"][0]), float(j["goto"][1])
             self.manual_until = 0.0
+            if j.get("add") and self.nav.state == "driving":          # Ctrl+click: after the places before it
+                self.route.append((x, y))
+                self.tool("go_to", f"[{x:.2f}, {y:.2f}]", "queued")
+                return
+            self.route = []
             self.nav.go((x, y), self.pose())
             self.tool("go_to", f"[{x:.2f}, {y:.2f}]", "map click")
         elif "halt" in j:
-            self.manual_until = 0.0
+            self.manual_until, self.route = 0.0, []
             self.nav.stop()
             self.set_velocity(0.0, 0.0)
             if j["halt"] == "quiet":                  # the web page swaps the agent: nothing to tell it
@@ -498,10 +505,13 @@ class SimNode(Node):
         look = np.array([x, y, 0.2])
         cel = math.cos(math.radians(el)); sel = math.sin(math.radians(el))
 
-        def free(a):
-            f = np.array([cel * math.cos(math.radians(a)), cel * math.sin(math.radians(a)), sel])
-            h = mujoco.mj_ray(m, d, look, -f, self._geomgrp, 1, self._rover_body, gid)
-            return dist if h < 0 else min(dist, max(0.0, h - 0.15))
+        def free(a):                     # three rays, the best one counts: a chair leg or door frame passing by
+            best = 0.0                   # must not make the camera jump in for a moment (it looked like blinking)
+            for off in (-4.0, 0.0, 4.0):
+                f = np.array([cel * math.cos(math.radians(a + off)), cel * math.sin(math.radians(a + off)), sel])
+                h = mujoco.mj_ray(m, d, look, -f, self._geomgrp, 1, self._rover_body, gid)
+                best = max(best, dist if h < 0 else min(dist, max(0.0, h - 0.15)))
+            return best
 
         if not hasattr(self, "_swing_to"):
             self._swing_to = 0.0
@@ -660,7 +670,7 @@ class SimNode(Node):
         hits = self.scan_objects(pose)                        # blue points on both maps
         state = {"step": self.step_i, "time": round(self.sim_time, 3), "pose": [round(p, 4) for p in pose],
                  "motion": motion, "front_m": front, "collided": self.bump, "bumped": self.latch_bump(pose), "scan": hits, "task": self.task,
-                 "nav": self.nav.status(), "human": human,
+                 "nav": self.nav.status(), "unreachable": self.nav.unreachable, "human": human,
                  "pixels": pixels, "photo_t": self.photo_t if photo else None,
                  "look": {"ready_in_s": math.ceil(max(0.0, self.look_ready_at - self.sim_time - 1e-6) * 100) / 100,
                           "error": self.look_error},
@@ -669,7 +679,8 @@ class SimNode(Node):
         nv = self.nav
         if nv.path and nv.target is not None:
             state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
-                           "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
+                           "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)],
+                           "route": self.route}
         self.nav.pl and self.nav.pl.set_seen(hits, self.sim_time)   # go_to plans around them
         self.pub_state.publish(jstr(state))
         self.publish_pose(pose, v_lin, v_ang)
@@ -684,6 +695,11 @@ class SimNode(Node):
             elif now_s != self.nav_seen and now_s[0] in ("reached", "blocked"):
                 self.tool("result", nv.cmd or "", nv.text)
             self.nav_seen = now_s
+            if self.route and nv.state != "driving":             # there: on to the next one (a failure ends it)
+                if nv.state == "reached":
+                    nv.go(self.route.pop(0), self.pose())
+                else:
+                    self.route = []
             if cmd is not None:
                 self.set_velocity(*cmd)
         self.bump = False

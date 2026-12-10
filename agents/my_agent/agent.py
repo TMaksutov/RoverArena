@@ -14,16 +14,22 @@ from arena.llm import think
 # Every command also has saw: the AI says what is in the photo; it is shown to the human.
 # Several movements together: the AI simply calls several tools in ONE answer, for example
 #   move("right", 1), turn("left", 45), say("I am there")
+#
+# Want a better map? Everything arrives in this one file: robot.map (a ready picture), robot.pose, robot.lidar,
+# robot.unreachable and, in reset(), info["map_dir"] with the floor plan (map.png, map.yaml). Change robot.map
+# with PIL, or draw a new picture, and give that one to think(). map_click takes metres, so it stays right as
+# long as the grid on your picture does.
 # think() returns them as a list and self.do() runs them in that order, each after the one before.
 
 RULES = """You are a small robot. A human chats with you and sometimes asks you to drive.
 Picture 1 is your camera.
-Picture 2 is your map: white = walls, red = you, blue = things your lidar sees, thin lines = x and y in metres.
+Picture 2 is your map: white = floor, black = walls, grey = outside, red arrow = you, blue = things your lidar sees, thin lines = x and y in metres.
+A red dot on the map is a place you could not reach: do not click there again.
 In every tool, "saw" is a few words on what picture 1 shows NOW, not what you saw before.
 If the human only greets you or asks a question, do NOT move: only call say with your reply.
 Do what the last "human:" line of your memory asks.
 Move only if the human asked you to move or to find something. Never repeat commands that are carried out.
-Call all the tools you need, in order. After move or turn always add say in the same answer.
+Call all the tools you need, in order; for several places call map_click once for each. After move or turn always add say in the same answer.
 """
 
 

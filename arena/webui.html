@@ -16,7 +16,7 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-ra
 <div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
 <div class="col"><header>
  <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><span id="st"></span>
-</header><div class="pane"><canvas id="map"></canvas><span class="tag">Map<span id="maptip">: click = go, right click = stop</span></span></div></div>
+</header><div class="pane"><canvas id="map"></canvas><span class="tag">Map<span id="maptip">: click = go, Ctrl+click = more places, right click = stop</span></span></div></div>
 <div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><img id="view" alt=""><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
 <div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div style="display:flex;gap:4px;margin:4px"><select id="agent" style="flex:1;min-width:0" title="Agent"></select><select id="llm" style="flex:1;min-width:0" title="AI model"></select><button id="restart" title="Restart the simulation, the agent and the chat">↻</button></div><div id="model" style="margin:0 6px 4px;font-size:12px;color:#333"></div><div id="tele" style="margin:0 4px 4px;padding:2px 6px;border:1px solid #889;border-radius:4px;font-size:12px;white-space:pre-wrap;overflow:auto;max-height:55%;flex:none;display:none"></div><div id="login" class="lg" style="flex:1"></div><input id="chat" autocomplete="off" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"></div></div>
 <script>
@@ -77,15 +77,16 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==W||cv.hei
   for(let y=Math.ceil(M.y0/g)*g;y<=Y1;y+=g){const a=P(M.x0,y),b=P(X1,y);ctx.moveTo(...a);ctx.lineTo(...b);ctx.textAlign='right';ctx.fillText(y,a[0]-3,a[1]+3)}
   ctx.stroke();ctx.textAlign='left';ctx.fillText('x →',P(X1,M.y0)[0]+3,P(X1,M.y0)[1]+11);ctx.fillText('↑ y',P(M.x0,Y1)[0]-16,P(M.x0,Y1)[1]-4);
   if(st){ctx.lineWidth=1;
-   if(st.ui){ctx.strokeStyle='#3d3';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();ctx.setLineDash([])}
+   if(st.ui){ctx.strokeStyle='#3d3';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#2a2';for(const p of st.ui.route||[]){const q=P(p[0],p[1]);ctx.beginPath();ctx.arc(q[0],q[1],5,0,7);ctx.fill()}}
    ctx.fillStyle='#39f';for(const p of st.scan||[]){const q=P(p[0],p[1]);ctx.fillRect(q[0]-1.5,q[1]-1.5,3,3)}   // lidar hits on movable objects
+   ctx.fillStyle='#e00';for(const p of st.unreachable||[]){const q=P(p[0],p[1]);ctx.beginPath();ctx.arc(q[0],q[1],4,0,7);ctx.fill()}   // places go_to could not reach
    const q=P(st.pose[0],st.pose[1]),k=Math.max(1,8/(0.194/res*s));const L=0.194/res*s*k,Wd=0.168/res*s*k;   // true size, but at least 8 px so it can be seen
    ctx.save();ctx.translate(q[0],q[1]);ctx.rotate(-st.pose[2]);ctx.fillStyle='#f55';ctx.strokeStyle='#222';ctx.lineWidth=1;
    ctx.fillRect(-L/2,-Wd/2,L,Wd);ctx.strokeRect(-L/2,-Wd/2,L,Wd);
    ctx.beginPath();ctx.moveTo(L*0.4,0);ctx.lineTo(-L*0.3,-Wd*0.32);ctx.lineTo(-L*0.3,Wd*0.32);ctx.closePath();ctx.fillStyle='#fff';ctx.fill();ctx.restore()}}   // direction arrow inside the box
  requestAnimationFrame(draw)}draw();
 function world(e){const r=cv.getBoundingClientRect(),px=(e.clientX-r.left-M.ox)/M.s,py=(e.clientY-r.top-M.oy)/M.s;return[M.x0+px*M.res,M.y0+(M.h-py)*M.res]}
-cv.onclick=e=>{if(M&&!$('agent').value){const[x,y]=world(e);post('/api/goto',{x,y})}};
+cv.onclick=e=>{if(M&&!$('agent').value){const[x,y]=world(e);post('/api/goto',{x,y,add:e.ctrlKey||e.metaKey})}};   // Ctrl+click: one more place on the way
 cv.oncontextmenu=e=>{e.preventDefault();if(!$('agent').value)post('/api/halt')};
 // keys
 const keys=new Set();const newest=(plus,minus)=>{let v=0;for(const k of keys){if(k===plus)v=1;else if(k===minus)v=-1}return v};   // of two opposite keys the one pressed last wins

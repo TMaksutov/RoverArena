@@ -34,7 +34,7 @@ TOOLS = [
                  "by itself and then drives, so do not call turn for it", saw="string", direction="string", meters="number"),
     tool("turn", 'turn on the spot; side is "left" or "right"', saw="string", side="string", degrees="number"),
     tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
-    tool("map_click", "drive to a place on picture 2, the map; x, y in metres, read from its grid lines", saw="string", x="number", y="number"),
+    tool("map_click", "drive to a place on picture 2, the map; x, y in metres, read from its grid lines. Several places: one call for each, in the order to visit them", saw="string", x="number", y="number"),
     tool("say", "talk to the human and stop: answer a greeting or question, say what you did, or ask", saw="string", text="string"),
 ]
 
@@ -54,6 +54,7 @@ class Observation:
     rgb: Optional[np.ndarray]      # camera HxWx3 uint8, only on the tick after Action(look=True); else None
     collided: bool                 # bump sensor: touching something other than the floor
     lidar: list = field(default_factory=list)   # [[x, y]] where the lidar sees a movable thing now (blue on the map)
+    unreachable: list = field(default_factory=list)   # [[x, y]] of the last go_to if it failed (red dot on the map)
     bumped: str = ""               # "front" or "back" while the robot is still where it bumped, else ""
     task: str = ""                 # current natural-language task ("find the red chair", ...)
     pose: Optional[Tuple[float, float, float]] = None    # x, y (m), yaw (rad) in the map frame

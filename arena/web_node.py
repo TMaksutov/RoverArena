@@ -302,7 +302,7 @@ def make_handler(node: Web):
                 elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human:'
                     node.pub_chat.publish(String(data=req["text"].strip()[:1000]))
                 elif self.path == "/api/goto":
-                    node.pub_ui.publish(String(data=json.dumps({"goto": [float(req["x"]), float(req["y"])]})))
+                    node.pub_ui.publish(String(data=json.dumps({"goto": [float(req["x"]), float(req["y"])], "add": bool(req.get("add"))})))
                 elif self.path == "/api/halt":
                     node.pub_ui.publish(String(data=json.dumps({"halt": 1})))
                 elif self.path == "/api/drive":

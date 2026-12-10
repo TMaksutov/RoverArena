@@ -218,6 +218,7 @@ class Navigator:
         self._halt = False          # send one zero command after cancel
         self._backup = 0            # ticks left of backing off after getting stuck
         self.cmd = None             # the command being carried out, e.g. "go_to [1.0, 2.0]"
+        self.unreachable = []       # the last go_to, if it failed: a red dot on both maps until the next one
 
     def status(self) -> dict:
         return {"state": self.state, "target": self.target,
@@ -273,7 +274,7 @@ class Navigator:
         t = [round(tx, 2), round(ty, 2)]
         if t == self.target and self.state in ("driving", "reached"):
             return                                    # same order again: keep going
-        self.target, self._replans = t, 0
+        self.target, self._replans, self.unreachable = t, 0, []
         self.cmd = f"go_to {t}"
         if self.pl is None:
             self.state, self.text, self.remaining = "blocked", "go_to is disabled in this arena", None
@@ -281,6 +282,7 @@ class Navigator:
         g = self.pl.nearest_free(self.pl.cell(tx, ty), max_r=5)
         if g is None:
             self.state, self.text, self.remaining = "blocked", f"blocked: ({tx:.2f}, {ty:.2f}) is inside an obstacle", None
+            self.unreachable = [t]
             return
         self.goal_cell = g
         self.goal_xy = self.pl.xy(*g)
@@ -291,6 +293,7 @@ class Navigator:
         if path is None:
             self.state, self.path, self.remaining = "blocked", [], None
             self.text = f"blocked: no free path to {self.target}"
+            self.unreachable = [self.target]
             return
         self.path, self.state = path, "driving"
         self._best, self._since = 1e9, 0

@@ -61,7 +61,7 @@ class Agent(BaseAgent):
 `arena/agent_node.py` runs it as a ROS 2 node. It shows up in the web UI agent list as soon as the file
 exists. See the field comments in `arena/agent_api.py`:
 
-- **Observation**: `pose`, `collided`, `bumped` ("front"/"back"), `lidar` ([x, y] points on movable things), `front_m`, `motion`, `nav`, `look`, `pixels`,
+- **Observation**: `pose`, `collided`, `bumped` ("front"/"back"), `lidar` ([x, y] points on movable things), `front_m`, `unreachable` ([[x, y]] of the last go_to if it failed: a red dot), `motion`, `nav`, `look`, `pixels`,
   `human`, and `rgb` (only on the state that follows a `look`).
 - **Action**: `linear`/`angular` (held until the next action), `go_to` [x, y] (A* planner), `turn` (degrees),
   `move` (metres), `cancel`, `look` (5 s cooldown), `pixel_to_map` [[u, v], …] (photo pixel → map x, y),
@@ -72,6 +72,27 @@ crashes the run.
 
 The agent has what the human has on the web page: `obs.map` is the same map picture, `obs.path` the green path,
 and `Action(map_click=[u, v])` clicks on that picture to drive there.
+
+The map picture for your AI is yours to improve, all inside `agent.py`. The floor plan comes with `reset`, the
+rest with every step; `map_click` takes metres, so any picture works if its grid is right:
+
+```python
+import numpy as np
+from PIL import Image, ImageDraw
+from arena.mapdata import load_map
+
+def reset(self, info):
+    image, meta, _ = load_map(info["map_dir"])      # white = floor, black = walls
+    self.floor = Image.fromarray(image).convert("RGB")
+    self.res, (self.x0, self.y0) = meta["resolution"], meta["origin"][:2]
+
+def my_map(self, robot):
+    picture = self.floor.copy()
+    u = (robot.pose[0] - self.x0) / self.res                    # metres -> pixels
+    v = picture.height - (robot.pose[1] - self.y0) / self.res
+    ImageDraw.Draw(picture).ellipse([u - 5, v - 5, u + 5, v + 5], fill=(255, 0, 0))
+    return np.asarray(picture)                                  # give this to think()
+```
 
 The robot gives you no list of objects, no places you have been and nothing you have seen: finding and remembering
 is your job. Keep it in plain Python variables.

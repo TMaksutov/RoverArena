@@ -103,7 +103,7 @@ class AgentNode(Node):
             self.deliver(s, None)
 
     def deliver(self, s, rgb):
-        o = Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]), bumped=s.get("bumped", ""), lidar=s.get("scan") or [],
+        o = Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]), bumped=s.get("bumped", ""), lidar=s.get("scan") or [], unreachable=s.get("unreachable") or [],
                         task=s.get("task", ""), pose=tuple(s["pose"]), nav=s.get("nav") or {},
                         front_m=s.get("front_m"), motion=s.get("motion") or {},
                         pixels=s.get("pixels") or [],
@@ -130,7 +130,7 @@ class AgentNode(Node):
                 o, self.pending = self.pending, None
             try:
                 if self.view:
-                    o.map = self.view.draw(o.pose, o.path, o.lidar)
+                    o.map = self.view.draw(o.pose, o.path, o.lidar, o.unreachable)
                 act = self.agent.act(o)
                 if self.view and getattr(act, "map_click", None):     # a click on the map picture
                     act.go_to, act.map_click = self.view.world(*act.map_click[:2]), None

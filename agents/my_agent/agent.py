@@ -65,7 +65,7 @@ class Agent(BaseAgent):
         message = {"role": "user", "content": content}
         request = urllib.request.Request(
             "https://openrouter.ai/api/v1/chat/completions",
-            data=json.dumps({"model": model, "max_tokens": 20, "temperature": 0.2, "messages": [message]}).encode(),
+            data=json.dumps({"model": model, "max_tokens": 40, "temperature": 0.2, "messages": [message]}).encode(),
             headers={"Content-Type": "application/json",
                      "Authorization": "Bearer " + os.environ.get("OPENROUTER_API_KEY", "")})  # key is in .env
         start = time.time()
@@ -90,11 +90,21 @@ class Agent(BaseAgent):
         if not self.task_taken:
             self.goal, self.task_taken = robot.task, True
         if robot.human:
-            self.goal = robot.human[-1]["text"]
-            self.remember("human said: " + self.goal)
-            if self.goal.lower().startswith("stop"):
+            text = robot.human[-1]["text"]
+            self.remember("human said: " + text)
+            if text.lower().startswith("stop"):
                 self.goal = ""
-            return Action(cancel=True)                                  # stop and listen
+                return Action(cancel=True)
+            answer, usage = self.ask_ai(                                # a task, or just talking?
+                f'A human tells you, a small robot with wheels: "{text}"\n'
+                "Only if they tell you to go, move, turn, find or look for something, reply with the one word TASK.\n"
+                "Greetings, thanks and questions about you are NOT tasks: answer those in one short friendly sentence.\n"
+                'Examples: "go to the door" -> TASK. "what is your name" -> I am a little rover!')
+            if answer and not answer.startswith("task"):
+                self.goal = ""                                          # just talking: answer and stand still
+                return Action(cancel=True, report={"say": answer}, usage=usage)
+            self.goal = text
+            return Action(cancel=True, usage=usage)                     # stop what you do and start the task
         if not self.goal:
             return Action()                                             # nothing to do: wait
 

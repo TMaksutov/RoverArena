@@ -100,6 +100,9 @@ class Web(Node):
         del self.procs[1:]
         self.agent = agent if agent in agents() else ""
         self.pub_ui.publish(String(data=json.dumps({"halt": "quiet"})))   # drop what the old agent was driving
+        with self.lock:                       # a switch starts clean: new agent process (empty memory), empty log
+            self.events = []
+            self.run_id += 1                  # tells the page to wipe both columns
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             self.procs.append(self._spawn([sys.executable, "-m", "arena.agent_node", agent], env, "agent"))

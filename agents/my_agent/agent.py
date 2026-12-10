@@ -16,12 +16,12 @@ from arena.llm import think
 #   move("right", 1), turn("left", 45), say("I am there")
 # Several places on the map, visited in this order:
 #   map_click(3, 7), map_click(14, 5), map_click(22, 3), say("I visited them")
+# think() returns them as a list and self.do() runs them in that order, each after the one before.
 #
 # Want a better map? Everything arrives in this one file: robot.map (a ready picture), robot.pose, robot.lidar,
 # robot.unreachable and, in reset(), info["map_dir"] with the floor plan (map.png, map.yaml). Change robot.map
 # with PIL, or draw a new picture, and give that one to think(). map_click takes metres, so it stays right as
 # long as the grid on your picture does.
-# think() returns them as a list and self.do() runs them in that order, each after the one before.
 
 RULES = """You are a small robot. A human chats with you and sometimes asks you to drive.
 Picture 1 is your camera.

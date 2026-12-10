@@ -56,6 +56,7 @@ FRONT_MAX = 5.0
 FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
 ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0      # speeding up, m/s^2 and rad/s^2
+AGENT_TIMEOUT = 120.0                    # --wait-agent: longest wait for one answer, s
 BRAKE_LINEAR, BRAKE_ANGULAR = 5.0, 60.0   # slowing down: stops within ~5 cm / ~2 deg after the key is let go
 CAM_W, CAM_H, CAM_FOV = 640, 360, 60.0     # 16:9, 60 deg high = about 91 deg wide
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
@@ -134,6 +135,7 @@ class SimNode(Node):
 
         # state
         self.step_i = 0
+        self.agent_ready, self.acked = False, -1   # --wait-agent
         self.sim_time = 0.0
         self.cmd = [0.0, 0.0]          # ramped (v, w)
         self.target = [0.0, 0.0]
@@ -187,7 +189,7 @@ class SimNode(Node):
         self.info = {"robot_name": self.name, "agent_dir": self.agent_dir, "control_hz": CONTROL_HZ,
                      "look_cooldown_s": self.a.look_cooldown,
                      "camera": {"width": CAM_W, "height": CAM_H, "fov_deg": CAM_FOV, "hfov_deg": round(hfov, 1)},
-                     "max_linear": MAX_LINEAR, "max_angular": MAX_ANGULAR, "mode": "realtime",
+                     "max_linear": MAX_LINEAR, "max_angular": MAX_ANGULAR, "mode": "lockstep" if self.a.wait_agent else "realtime",
                      "map_dir": self.map_dir, "go_to": True, "seed": self.a.seed, "task": self.task,
                      "scene": self.meta["name"], "run_dir": self.run_dir,
                      "map_res": m.res, "map_origin": [float(m.origin[0]), float(m.origin[1])]}
@@ -249,7 +251,11 @@ class SimNode(Node):
         try:
             a = json.loads(m.data)
             if isinstance(a, dict):
-                self._on_action(a)
+                if a.pop("ready", False):
+                    self.agent_ready = True
+                self.acked = max(self.acked, a.pop("step", -1))
+                if a:                                  # (only a step number: "nothing to do", keep going)
+                    self._on_action(a)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
             self.tool("error", "bad action ignored", str(e)[:200])
 
@@ -777,12 +783,26 @@ class SimNode(Node):
         for _ in range(20):          # spin_once handles ONE message: drain the queue, or a held key lags behind
             rclpy.spin_once(self, timeout_sec=0)
 
+    def wait_for(self, done) -> float:
+        """--wait-agent: simulated time stands still until done(). Returns the seconds waited."""
+        t0 = time.perf_counter()
+        while not done():
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if time.perf_counter() - t0 > AGENT_TIMEOUT:
+                self.tool("error", "no answer from the agent", f"waited {AGENT_TIMEOUT:.0f} s, going on")
+                break
+        return time.perf_counter() - t0
+
     def run(self):
-        wall0 = time.perf_counter()
+        if self.a.wait_agent:
+            self.wait_for(lambda: self.agent_ready)
+        wall0 = start = time.perf_counter()
         ticks = int(self.a.duration * CONTROL_HZ)
         for _ in range(ticks):
             self.read_messages()
             self.control_tick()
+            if self.a.wait_agent:                        # the AI thinks while the world stands still
+                wall0 += self.wait_for(lambda step=self.step_i - 1: self.acked >= step)
             for k in range(LIVE_SLICES):                 # several slices per tick: smoother live pictures
                 n = self.substeps // LIVE_SLICES + (1 if k < self.substeps % LIVE_SLICES else 0)
                 self.physics(n)
@@ -795,10 +815,10 @@ class SimNode(Node):
                     time.sleep(lag)
             if self.a.stop_when_finished and self.finished:
                 break
-        return self.summary(time.perf_counter() - wall0)
+        return self.summary(time.perf_counter() - start)
 
     def summary(self, wall):
-        s = {"run_dir": self.run_dir, "mode": "realtime", "scene": self.meta["name"],
+        s = {"run_dir": self.run_dir, "mode": self.info["mode"], "scene": self.meta["name"],
              "sim_seconds": round(self.sim_time, 2), "wall_seconds": round(wall, 2),
              "realtime_factor": round(self.sim_time / max(wall, 1e-6), 3),
              "robots": {self.name: {"distance_m": round(self.distance, 2), "collision_ticks": self.collisions,
@@ -820,6 +840,7 @@ def main():
     ap.add_argument("--look-cooldown", type=float, default=5.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--fast", action="store_true", help="do not wait for the wall clock (tests)")
+    ap.add_argument("--wait-agent", action="store_true", help="stop the world while the agent thinks (fair scoring)")
     ap.add_argument("--stop-when-finished", action="store_true")
     a = ap.parse_args()
     if not os.path.isabs(a.scene):

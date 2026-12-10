@@ -1,4 +1,4 @@
-"""Headless run for batches / the future benchmark server (realtime):
+"""Headless run for batches / the future benchmark server (realtime, or --fast):
 
     python tools/run_headless.py --scene build/scenes/office --agent agents/my_agent/agent.py \
         --task "..." --duration 120 --out output/run1
@@ -18,9 +18,10 @@ ap.add_argument("--duration", type=float, default=120)
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--out", default=os.path.join(ROOT, "output", "run_" + time.strftime("%Y%m%d_%H%M%S")))
 ap.add_argument("--config", default="{}")
+ap.add_argument("--fast", action="store_true", help="faster than real time; the world waits while the agent thinks")
 a = ap.parse_args()
 sim = [sys.executable, "-m", "arena.sim_node", "--scene", a.scene, "--duration", str(a.duration), "--out", a.out,
-       "--seed", str(a.seed), "--stop-when-finished"] + (["--task", a.task] if a.task else []) + (["--spawn", a.spawn] if a.spawn else [])
+       "--seed", str(a.seed), "--stop-when-finished"] + (["--task", a.task] if a.task else []) + (["--spawn", a.spawn] if a.spawn else []) + (["--fast", "--wait-agent"] if a.fast else [])
 env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
 ps = subprocess.Popen(sim, cwd=ROOT, env=env)
 time.sleep(2)

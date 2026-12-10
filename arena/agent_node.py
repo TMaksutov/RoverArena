@@ -54,9 +54,15 @@ class AgentNode(Node):
         self.create_subscription(String, "/arena/info", self.on_info, LATCHED)
         self.create_subscription(String, "/arena/state", self.on_state, 10)
         self.create_subscription(Image, "/camera/image_raw", self.on_img, 5)
+        self.heard = False           # got a state yet; until then tell a waiting sim that we are here
+        self.create_timer(0.5, self.say_ready)
         threading.Thread(target=self.worker, daemon=True).start()
 
     # ---- ROS side
+    def say_ready(self):
+        if self.ready and not self.heard:
+            self.pub.publish(String(data='{"ready": true}'))
+
     def on_info(self, m: String):
         if self.ready:
             return
@@ -86,6 +92,7 @@ class AgentNode(Node):
     def on_state(self, m: String):
         if not self.ready:
             return
+        self.heard = True
         s = json.loads(m.data)
         if s.get("photo_t") is not None:
             self.parked.append(s)
@@ -136,10 +143,9 @@ class AgentNode(Node):
                     act.go_to, act.map_click = self.view.world(*act.map_click[:2]), None
             except Exception:
                 traceback.print_exc()
-                continue
-            if act is None:
-                continue
-            d = act.to_dict() if hasattr(act, "to_dict") else dict(act)
+                act = None
+            d = {} if act is None else act.to_dict() if hasattr(act, "to_dict") else dict(act)
+            d["step"] = o.step                  # the answer to this tick (a sim with --wait-agent waits for it)
             self.pub.publish(String(data=json.dumps(d, default=str)))
 
 

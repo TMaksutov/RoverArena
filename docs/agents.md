@@ -148,4 +148,5 @@ fields as `Action`) or `/cmd_vel`. Topic details are in the docstring of `arena/
 
 - In the web UI (`start.bat`): pick the scene and the agent, then Start. Chat in the box under the left log.
 - Headless: `python tools/run_headless.py --scene build/scenes/office --agent agents/<name>/agent.py --duration 120`
+  (add `--fast`: quicker than real time, and the world stands still while your agent thinks)
   writes `output/<run>/summary.json` plus `participant/log.jsonl` (each tick) and `tools.jsonl` (each command).

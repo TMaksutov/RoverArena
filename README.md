@@ -49,6 +49,9 @@ $env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\ru
 
 Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus per-tick logs.
 
+Add `--fast` to run faster than real time. The simulation then waits while the agent thinks, so a slow computer or AI
+server does not change the result. `--duration` counts simulated seconds only.
+
 ## Parts
 
 | Path | What |

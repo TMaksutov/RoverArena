@@ -41,7 +41,7 @@ def think(question: str, *pictures, tools: list, thinking: bool = False):
     local = is_local()
     model = LOCAL_MODEL if local else MODEL
     body = {"model": model, "temperature": 0.2, "tools": tools, "tool_choice": "required",
-            "max_tokens": 2000 if thinking else 400,        # thoughts use tokens too
+            "max_tokens": 2000 if thinking else 800,   # 800 = some 15 commands ("all rooms"); more is the AI looping
             "messages": [{"role": "user", "content": content}]}
     headers = {"Content-Type": "application/json"}
     if local:                                               # llama.cpp spells these two differently
@@ -58,8 +58,14 @@ def think(question: str, *pictures, tools: list, thinking: bool = False):
         request = urllib.request.Request(url, json.dumps(body).encode(), headers)
         reply = json.load(urllib.request.urlopen(request, timeout=120 if local else 60 if thinking else 20))
         usage = {"model": model, "latency_s": time.time() - start, **reply.get("usage", {})}
-        calls = [call["function"] for call in reply["choices"][0]["message"]["tool_calls"]]
-        return [(call["name"], json.loads(call["arguments"] or "{}")) for call in calls], usage
+        calls = []
+        for call in (c["function"] for c in reply["choices"][0]["message"]["tool_calls"]):
+            try:                        # one broken command (an answer cut off) must not lose the others
+                calls.append((call["name"], json.loads(call["arguments"] or "{}")))
+            except ValueError:
+                print("AI error: the answer was cut off, its last command is skipped")
+        return calls, usage
     except Exception as error:          # no key, no internet or no tool call: say why, the robot just waits
-        print("AI error:", error, "(is local_llm.bat running?)" if local else "")
+        hint = "(is local_llm.bat running?)" if local and isinstance(error, OSError) else ""
+        print("AI error:", error, hint)
         return [], usage

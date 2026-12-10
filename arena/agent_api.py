@@ -182,7 +182,8 @@ class StepAgent(BaseAgent):
             return Action()
         if self._sent is not None and robot.nav.get("state") == "blocked":
             self._sent = None
-            self._queue = []                                    # the sim already logged why
+            if not any(name == "map_click" for name, _ in self._queue):   # a list of places: on to the next one
+                self._queue = []                                # the sim already logged why
             self._note(f"failed: {robot.nav.get('text', 'the way is blocked')}")
         if self._queue:
             if self._saw:

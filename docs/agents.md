@@ -38,7 +38,8 @@ The AI answers with one or **several** tool calls; `return self.do(calls, usage)
 
 Every tool also has `saw`: what the AI sees in the photo. It is logged; remembering it is up to your agent.
 
-If a drive is blocked or the robot bumps, the rest of the commands is dropped and `step` runs again.
+If a drive is blocked or the robot bumps, the rest of the commands is dropped and `step` runs again; only a place
+that cannot be reached in a list of several `map_click` places is skipped.
 
 ## Full control: `act(obs) -> Action`
 

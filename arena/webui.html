@@ -1,16 +1,16 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>RoverArena</title>
-<style>.lg{overflow:auto;padding:0 6px 4px;font:12px monospace;min-height:0}.lg .tag{position:sticky;top:0;display:block;background:#fff;padding:3px 0;margin:0 -6px 2px;padding-left:6px;opacity:.8}
+<style>.lg{overflow:auto;padding:0 6px 4px;font:12px monospace;min-height:0}.lg .tag{position:sticky;top:0;display:block;background:#c3c7cd;padding:3px 0;margin:0 -6px 2px;padding-left:6px;opacity:.8}
 .keypad{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:5;display:grid;grid-template-columns:repeat(3,26px);gap:3px;pointer-events:none}.keypad b{height:24px;line-height:24px;text-align:center;font-size:13px;color:#ddd;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:5px}.keypad b.on{background:rgba(255,170,40,.85);color:#000;border-color:#ffb040}
-body{margin:0;font:14px system-ui,sans-serif;background:#eef1f5;color:#1c2430;display:grid;grid-template-columns:calc((100vh - 24px)/2*16/9) 1fr;grid-template-rows:1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
-header{padding:6px 10px;flex-wrap:wrap;background:#fff;border:1px solid #cfd6df;border-radius:8px;display:flex;gap:8px;align-items:center}
-select,input,button{background:#fff;color:#1c2430;border:1px solid #b6c0cc;border-radius:4px;padding:4px 8px}
-button{cursor:pointer}.pane{position:relative;border:1px solid #cfd6df;border-radius:8px;background:#fff;overflow:hidden;min-height:0}
+body{margin:0;font:14px system-ui,sans-serif;background:#9aa0a8;color:#161b22;display:grid;grid-template-columns:calc((100vh - 24px)/2*16/9) 1fr;grid-template-rows:1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
+header{padding:6px 10px;flex-wrap:wrap;background:#c3c7cd;border:1px solid #848b95;border-radius:8px;display:flex;gap:8px;align-items:center}
+select,input,button{background:#d9dce0;color:#161b22;border:1px solid #7d848e;border-radius:4px;padding:4px 8px}
+button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-radius:8px;background:#c3c7cd;overflow:hidden;min-height:0}
 .col{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}.col .pane{flex:1}
 .pane img,.pane canvas{width:100%;height:100%;object-fit:contain;display:block}
-.tag{position:absolute;left:6px;top:4px;font-size:12px;opacity:.85;pointer-events:none;background:rgba(255,255,255,.8);border-radius:4px;padding:0 4px}
+.tag{position:absolute;left:6px;top:4px;font-size:12px;opacity:.85;pointer-events:none;background:rgba(195,199,205,.85);border-radius:4px;padding:0 4px}
 #log{overflow:auto;padding:6px;font:12px monospace;white-space:pre-wrap}
-.you{color:#05a}.tool{color:#9a5b00}.sys{color:#667}#chat{flex:none;height:28px;box-sizing:border-box}.lg .n{color:#287a3c;margin-left:6px}
+.you{color:#004a9c}.tool{color:#7a4500}.sys{color:#454c57}#chat{flex:none;height:28px;box-sizing:border-box}.lg .n{color:#1c5c2c;margin-left:6px}
 </style></head><body>
 
 <div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
@@ -18,7 +18,7 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #cfd6df;border-ra
  <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><span id="st"></span>
 </header><div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop</span></div></div>
 <div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><img id="view" alt=""><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
-<div class="pane" style="background:#fff;display:grid;grid-template-columns:1fr 1fr"><div style="display:flex;flex-direction:column;min-height:0"><select id="agent" style="margin:4px" title="Agent"></select><div id="login" class="lg" style="flex:1"><span class="tag">Input to the agent: results, human messages</span></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #cfd6df"><span class="tag">Output from the agent: actions, system</span></div></div>
+<div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:1fr 1fr"><div style="display:flex;flex-direction:column;min-height:0"><select id="agent" style="margin:4px" title="Agent"></select><div id="login" class="lg" style="flex:1"><span class="tag">Input to the agent: results, human messages</span></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"><span class="tag">Output from the agent: actions, system</span></div></div>
 <script>
 const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-15,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
@@ -58,10 +58,10 @@ next=r.next;
 const cv=$('map'),ctx=cv.getContext('2d');let M=null;
 let inv=null;mapImg.onload=()=>{inv=document.createElement('canvas');inv.width=mapImg.naturalWidth;inv.height=mapImg.naturalHeight;   // copy the map once, not every frame
  const c=inv.getContext('2d');c.drawImage(mapImg,0,0)};
-function draw(){const W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+function draw(){const W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}ctx.fillStyle='#c3c7cd';ctx.fillRect(0,0,W,H);
  if(info&&inv&&info.map_origin){const w=inv.width,h=inv.height,res=info.map_res;
   const s=Math.min(W/w,H/h),ox=(W-w*s)/2,oy=(H-h*s)/2;M={s,ox,oy,res,x0:info.map_origin[0],y0:info.map_origin[1],h};
-  ctx.imageSmoothingEnabled=false;ctx.drawImage(inv,ox,oy,w*s,h*s);
+  ctx.imageSmoothingEnabled=false;ctx.globalCompositeOperation='multiply';ctx.drawImage(inv,ox,oy,w*s,h*s);ctx.globalCompositeOperation='source-over';   // white floor takes the grey of the page
   const P=(x,y)=>[ox+(x-M.x0)/res*s,oy+(h-(y-M.y0)/res)*s];
   if(st){const V=st.visited,n=V.length;ctx.lineWidth=2;ctx.lineCap='round';for(let i=1;i<n;i++){const a=Math.max(0,1-(n-1-i)/150);if(a<.03)continue;const p=P(V[i-1][0],V[i-1][1]),q=P(V[i][0],V[i][1]);ctx.strokeStyle='rgba(224,160,48,'+a.toFixed(2)+')';ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke()}ctx.lineWidth=1;
    if(st.ui){ctx.strokeStyle='#3d3';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();ctx.setLineDash([])}

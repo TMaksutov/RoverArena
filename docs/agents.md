@@ -36,6 +36,9 @@ exists. See the field comments in `arena/agent_api.py`:
 The sim checks every action. A malformed field is skipped and logged as an `error` tool line, so it never
 crashes the run.
 
+The agent has what the human has on the web page: `obs.map` is the same map picture, `obs.objects` the blue
+dots, `obs.path` the green path, and `Action(map_click=[u, v])` clicks on that picture to drive there.
+
 Template: `agents/my_agent/agent.py`, the only agent. It uses every command, sensor and start-up value at least
 once (the list is at the top of the file), keeps a memory, calls an AI (OpenRouter) and reads photos. Copy the
 folder to make your own. If you add a field to `arena/agent_api.py`, use it in the template too.

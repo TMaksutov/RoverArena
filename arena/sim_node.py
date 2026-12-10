@@ -663,11 +663,11 @@ class SimNode(Node):
             state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
                            "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
         ui = self.pub_live_view.get_subscription_count() > 0
-        if ui or nv.state == "driving":                       # go_to plans around the objects the rover sees
-            hits = self.scan_objects(pose)
-            self.nav.pl and self.nav.pl.set_seen(hits, self.sim_time)
-            if ui:                                            # the web map shows them as blue dots
-                state["ui_scan"] = hits
+        hits = self.scan_objects(pose)                        # blue dots, for the agent and the web map
+        self.nav.pl and self.nav.pl.set_seen(hits, self.sim_time)    # go_to plans around them
+        state["objects"] = hits
+        if ui:
+            state["ui_scan"] = hits
         self.pub_state.publish(jstr(state))
         self.publish_pose(pose, v_lin, v_ang)
         self.log_tick(pose, state)

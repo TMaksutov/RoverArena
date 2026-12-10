@@ -50,6 +50,9 @@ class Observation:
     motion: Dict[str, Any] = field(default_factory=dict)  # compact state, every tick: state, cmd, v, w, remaining, front_m, bump
     pixels: List[Dict[str, Any]] = field(default_factory=list)  # answers to Action.pixel_to_map (only on the next tick)
     look: Dict[str, Any] = field(default_factory=dict)   # camera: {"ready_in_s": s until look works again, "error": text or None}
+    objects: list = field(default_factory=list)   # [(x, y)] points on objects the robot sees right now (blue on the map)
+    path: list = field(default_factory=list)      # [(x, y)] the way go_to is driving (green on the map)
+    map: Optional[Any] = None                     # the map picture, like on the web page (uint8 HxWx3)
     human: List[Dict[str, Any]] = field(default_factory=list)  # NEW messages from the human this tick: [{"t", "text"}] (keep them yourself)
 
 
@@ -66,6 +69,7 @@ class Action:
     move: Optional[float] = None  # metres, - = backwards: drive straight this far and stop (send once)
     cancel: bool = False          # stop go_to / turn / move right now and stand still
     finish: Any = None            # True (or an answer: {"xy": [x, y]} / "text"): "I am done", the run ends and is judged
+    map_click: Optional[list] = None              # [u, v] pixel of obs.map: drive there, like a human's click
     pixel_to_map: Optional[List[List[float]]] = None  # [[u, v], ...] pixels of the LAST photo -> obs.pixels
     usage: Optional[Dict[str, Any]] = None  # your model call, for the logs: {"model", "prompt_tokens",
                                             #  "completion_tokens", "latency_s"}; send once per call

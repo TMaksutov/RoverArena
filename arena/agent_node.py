@@ -29,6 +29,7 @@ from std_msgs.msg import String
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from arena.mapview import open_map
 from arena.agent_api import Observation                       # noqa: E402
 from arena.brain import load_agent                            # noqa: E402
 
@@ -65,6 +66,7 @@ class AgentNode(Node):
         info = json.loads(m.data)
         try:
             self.agent = load_agent(self.agent_path, self.config)
+            self.view = open_map(info.get("map_dir"))
             self.agent.reset(info)
         except Exception:
             traceback.print_exc()
@@ -88,7 +90,6 @@ class AgentNode(Node):
         if not self.ready:
             return
         s = json.loads(m.data)
-        s.pop("ui_scan", None)                    # web map only: not a sensor the brain has
         if s.get("photo_t") is not None:
             self.parked.append(s)
             self.try_state(s)
@@ -109,7 +110,9 @@ class AgentNode(Node):
                         task=s.get("task", ""), pose=tuple(s["pose"]), nav=s.get("nav") or {},
                         front_m=s.get("front_m"), visited=[tuple(p) for p in s.get("visited", [])],
                         seen=[tuple(p) for p in s.get("seen", [])], motion=s.get("motion") or {},
-                        pixels=s.get("pixels") or [], look=s.get("look") or {}, human=s.get("human") or [])
+                        pixels=s.get("pixels") or [], objects=[tuple(p) for p in s.get("objects", [])],
+                        path=[tuple(p) for p in (s.get("ui") or {}).get("nav_path", [])],
+                        look=s.get("look") or {}, human=s.get("human") or [])
         with self.lock:
             p = self.pending
             if p is not None:                      # the agent is still busy: merge, do not lose anything
@@ -130,7 +133,11 @@ class AgentNode(Node):
                     self.lock.wait()
                 o, self.pending = self.pending, None
             try:
+                if self.view:
+                    o.map = self.view.draw(o.pose, o.visited, o.objects, o.path)
                 act = self.agent.act(o)
+                if self.view and getattr(act, "map_click", None):     # a click on the map picture
+                    act.go_to, act.map_click = self.view.world(*act.map_click[:2]), None
             except Exception:
                 traceback.print_exc()
                 continue

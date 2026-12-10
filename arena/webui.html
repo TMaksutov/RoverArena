@@ -31,12 +31,19 @@ const SP=location.protocol+'//'+location.hostname+':'+(+(location.port||80)+1);
  $('scene').innerHTML=c.scenes.map(s=>`<option>${s}</option>`).join('');
  $('agent').innerHTML='<option value="">No agent (manual control)</option>'+c.agents.map(s=>`<option value="${s}">${s.split('/').pop()}</option>`).join('');
  $('llm').innerHTML=Object.entries(c.models||{}).map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
- tasks=c.tasks||[];$('task').innerHTML='<option value="">Test task...</option>'+tasks.map((t,i)=>`<option value="${i}" title="passes when: ${t.rule.replace(/"/g,'&quot;')}">${t.id}. ${t.msgs[0]}</option>`).join('');
- pick($('scene'),'hssd_house_long');
+ tasks=c.tasks||[];
  const r=await (await fetch('/api/state?since=0')).json();       // default demo: start it unless something is already running
+ pick($('scene'),'hssd_house_long');
+ if(r.running&&r.info&&r.info.scene)pick($('scene'),r.info.scene);   // a reload keeps the flat that runs
+ flat();
  if(!r.running&&!r.ever)$('start').click()})();
 let tasks=[],manual=false;   // manual: a test that you are doing yourself
 const pick=(el,part)=>{for(const o of el.options)if(o.value.includes(part))el.value=o.value};
+function flat(){   // each flat has its own test tasks; so far only the long house has any
+ const own=$('scene').value.endsWith('hssd_house_long');
+ $('task').innerHTML='<option value="">'+(own?'Test task...':'No test tasks yet')+'</option>'+(own?tasks.map((t,i)=>`<option value="${i}" title="passes when: ${t.rule.replace(/"/g,'&quot;')}">${t.id}. ${t.msgs[0]}</option>`).join(''):'');
+ $('task').title='Test task: pick one and the robot does it';$('runall').disabled=!own}
+$('scene').onchange=()=>{$('scene').blur();flat()};   // Start loads the chosen flat
 function test(n){   // with no agent you do it yourself: drive, then Enter in the chat box
  $('chat').value='';return post('/api/test',{task:n,agent:$('agent').value})}
 function start(){const t=tasks[$('task').value];   // with a task picked: run and judge it

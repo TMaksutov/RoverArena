@@ -56,7 +56,7 @@ server does not change the result. `--duration` counts simulated seconds only.
 100 tasks (talking, looking, driving, finding, hiding, pushing, remembering), each with its start point and an
 automatic pass rule: [tests/questions.md](tests/questions.md). On the web page, pick one in the **Test task** menu:
 the robot starts at the task's point, does it with the agent chosen above the chat, and gets PASS or FAIL. **Run all**
-does all 100, **Stop** ends it. So far only the long house has test tasks. With **No agent (manual control)** you do the task yourself: drive, then type your
+does all 100; the **↻** button or picking a flat ends it. So far only the long house has test tasks. With **No agent (manual control)** you do the task yourself: drive, then type your
 answer (or nothing) in the chat box and press Enter to be judged. Without the page:
 
 ```powershell

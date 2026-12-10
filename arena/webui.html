@@ -16,7 +16,7 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-ra
 
 <div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
 <div class="col"><header>
- <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><select id="task" title="Test task: pick one and the robot does it"></select><button id="runall" title="Run and judge all the test tasks" style="white-space:nowrap">Run all</button><span id="st"></span>
+ <select id="scene"></select><select id="task" title="Test task: pick one and the robot does it"></select><button id="runall" title="Run and judge all the test tasks" style="white-space:nowrap">Run all</button><span id="st"></span>
 </header><div class="pane"><canvas id="map"></canvas><span class="tag">Map<span id="maptip">: click = go, Ctrl+click = more places, right click = stop</span></span></div></div>
 <div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><img id="view" alt=""><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
 <div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div style="display:flex;gap:4px;margin:4px"><select id="agent" style="flex:1;min-width:0" title="Agent"></select><select id="llm" style="flex:1;min-width:0" title="AI model"></select><button id="restart" title="Restart the simulation, the agent and the chat">↻</button></div><div id="model" style="margin:0 6px 4px;font-size:12px;color:#333"></div><div id="tele" style="margin:0 4px 4px;padding:2px 6px;border:1px solid #889;border-radius:4px;font-size:12px;line-height:16px;white-space:pre-wrap;overflow:auto;height:64px;flex:none;display:none"></div><div id="login" class="lg" style="flex:1"></div><input id="chat" autocomplete="off" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"></div></div>
@@ -36,26 +36,26 @@ const SP=location.protocol+'//'+location.hostname+':'+(+(location.port||80)+1);
  pick($('scene'),'hssd_house_long');
  if(r.running&&r.info&&r.info.scene)pick($('scene'),r.info.scene);   // a reload keeps the flat that runs
  flat();
- if(!r.running&&!r.ever)$('start').click()})();
+ if(!r.running&&!r.ever)start()})();
 let tasks=[],manual=false;   // manual: a test that you are doing yourself
 const pick=(el,part)=>{for(const o of el.options)if(o.value.includes(part))el.value=o.value};
 function flat(){   // each flat has its own test tasks; so far only the long house has any
  const own=$('scene').value.endsWith('hssd_house_long');
  $('task').innerHTML='<option value="">'+(own?'Test task...':'No test tasks yet')+'</option>'+(own?tasks.map((t,i)=>`<option value="${i}" title="passes when: ${t.rule.replace(/"/g,'&quot;')}">${t.id}. ${t.msgs[0]}</option>`).join(''):'');
  $('task').title='Test task: pick one and the robot does it';$('runall').disabled=!own}
-$('scene').onchange=()=>{$('scene').blur();flat()};   // Start loads the chosen flat
+$('scene').onchange=()=>{$('scene').blur();flat();start()};   // picking a flat loads it
 function test(n){   // with no agent you do it yourself: drive, then Enter in the chat box
  $('chat').value='';return post('/api/test',{task:n,agent:$('agent').value})}
 function start(){const t=tasks[$('task').value];   // with a task picked: run and judge it
  $('task').title=t?'passes when: '+t.rule:'Test task: pick one and the robot does it';
  return t?test(t.id):post('/api/start',{scene:$('scene').value,agent:$('agent').value})}
-$('start').onclick=start;
+
 $('task').onchange=()=>{$('task').blur();start()};
 $('runall').onclick=()=>{$('task').value='';test(0)};
-$('restart').onclick=$('start').onclick;                  // everything fresh: simulation, agent (and its memory), chat
+$('restart').onclick=start;                  // everything fresh: simulation, agent (and its memory), chat
 $('agent').onchange=()=>{post('/api/agent',{agent:$('agent').value});$('agent').blur();mode()};   // swaps the agent, the robot stays where it is
 $('llm').onchange=()=>{post('/api/model',{model:$('llm').value});$('llm').blur()};   // the agent starts again with that model
-$('stop').onclick=()=>post('/api/stop');
+
 $('chat').onkeydown=e=>{if(e.key==='Enter'&&(e.target.value.trim()||manual)){post('/api/chat',{text:e.target.value});e.target.value='';e.target.blur()}};
 function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}
 startStreams();

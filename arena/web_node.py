@@ -1,7 +1,7 @@
 """
 Web UI as a ROS 2 node:  python -m arena.web_node   ->  http://localhost:8080
 
-Pick a scene and an agent, press Start (this launches arena.sim_node and arena.agent_node as processes), then chat,
+Pick a scene (this launches arena.sim_node and arena.agent_node as processes), then chat,
 click the map to send the robot (right click stops), drive with the arrow keys. The page only talks to ROS topics
 through this node: /arena/state, /arena/info, /arena/live/view, /arena/live/camera, /map in;
 /arena/chat, /arena/ui, /cmd_vel, /arena/view_cmd out.

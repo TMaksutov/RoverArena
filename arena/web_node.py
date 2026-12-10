@@ -73,6 +73,7 @@ class Web(Node):
         self.frame = threading.Condition()           # MJPEG writers wait on it: a new frame goes out at once
         self.events, self.procs, self.run_dir, self.ever, self.run_id, self.bumps = [], [], None, False, 0, 0
         self.agent = self.note = ""
+        self.testing, self.score = False, [0, 0]          # test tasks running; passed and done
         self.choice = (loaded() or "Q8_0") if is_local() else "openrouter"
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
@@ -109,13 +110,19 @@ class Web(Node):
         with self.lock:
             self.events.append({"i": len(self.events), "kind": kind, "text": text})
 
-    def start(self, req):
+    def clear(self):
+        """Stop what runs, here or left from before, and wipe the page."""
         self.stop()
-        self.ever = True
+        self.ever, self.testing = True, False
         if os.name == "nt":                          # leftovers of an earlier run would drive the new robot
             for mod in ("arena.agent_node", "arena.sim_node"):
                 subprocess.call(["wmic", "process", "where", f"commandline like '%{mod}%'", "call", "terminate"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.events, self.info, self.state, self.bumps, self.agent = [], None, None, 0, ""
+        self.run_id += 1
+
+    def start(self, req):
+        self.clear()
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
         scene = req.get("scene") or "build/scenes/office"
         sim = [sys.executable, "-m", "arena.sim_node", "--scene", scene]
@@ -123,17 +130,27 @@ class Web(Node):
             sim += ["--spawn", req["spawn"]]
         if req.get("text"):
             sim += ["--task", req["text"]]
-        self.events, self.info, self.state, self.bumps, self.agent = [], None, None, 0, ""
-        self.run_id += 1
         self.procs = [self._spawn(sim, env, "sim")]
         self.add("sys", f"--- started {scene}")
         if req.get("agent"):
             time.sleep(1.5)
             self.set_agent(req["agent"])
 
+    def test(self, req):
+        """Run test task number req["task"] (0 = all of them) with tools/validate.py, shown on this page."""
+        agent = req.get("agent") if req.get("agent") in agents() else "agents/template.py"
+        only = int(req.get("task") or 0)
+        self.clear()
+        self.testing, self.score, self.agent, self.now = True, [0, 0], agent, ""
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", VALIDATE_DOMAIN_ID=os.environ.get("ROS_DOMAIN_ID", "0"))
+        out = "output/web_" + os.path.splitext(os.path.basename(agent))[0]       # not the folder of a full score
+        cmd = [sys.executable, "tools/validate.py", "--agent", agent, "--show", "--out", out]
+        self.add("sys", f"--- test {only or 'of all tasks'}, agent: {os.path.basename(agent)}")
+        self.procs = [self._spawn(cmd + (["--only", str(only)] if only else []), env, "test")]
+
     def set_agent(self, agent):
         """Replace the running agent ('' = none); the sim keeps running."""
-        if not self.running():
+        if self.testing or not self.running():
             return
         self._kill(self.procs[1:])
         del self.procs[1:]
@@ -145,7 +162,7 @@ class Web(Node):
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             self.procs.append(self._spawn([sys.executable, "-m", "arena.agent_node", agent], env, "agent"))
-        self.add("sys", f"--- agent: {agent or 'none (sandbox)'}")
+        self.add("sys", f"--- agent: {os.path.basename(agent) or 'none (manual control)'}")
 
     def set_model(self, choice):
         """Which model the agents ask. The agent starts again (clean) once the model is ready."""
@@ -195,7 +212,10 @@ class Web(Node):
                 line = re.sub(r"^Arena running, output -> .*", "Arena running", line)
                 said = re.match(r"(?:\[robot\] )?(sees|failed|shortened|says|tool):", line)
                 kind = {"sees": "saw", "failed": "fail", "shortened": "fail", "tool": "tool"}.get(said[1], "sys") if said else "sys"
-                self.add(kind, line if tag == "sim" or said else f"[{tag}] {line}")
+                if tag == "test" and line.startswith(("PASS ", "FAIL ")):
+                    self.score = [self.score[0] + line.startswith("PASS"), self.score[1] + 1]
+                    kind = "saw" if line.startswith("PASS") else "fail"
+                self.add(kind, line if tag in ("sim", "test") or said else f"[{tag}] {line}")
 
     def stop(self):
         self._kill(self.procs)
@@ -283,7 +303,8 @@ def make_handler(node: Web):
                 m = re.search(r"since=(\d+)", q)
                 since = int(m.group(1)) if m else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "model": node.choice, "note": node.note, "now": node.now,
+                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "model": node.choice,
+                                      "test": f"passed {node.score[0]} of {node.score[1]}" if node.testing else "", "note": node.note, "now": node.now,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")
@@ -303,12 +324,16 @@ def make_handler(node: Web):
             try:
                 if self.path == "/api/start":
                     node.start(req)
+                elif self.path == "/api/test":
+                    node.test(req)
                 elif self.path == "/api/agent":
                     node.set_agent(req.get("agent") or "")
                 elif self.path == "/api/model":
                     node.set_model(req.get("model") or "")
                 elif self.path == "/api/stop":
                     node.stop()
+                elif node.testing and self.path in ("/api/chat", "/api/goto", "/api/halt", "/api/drive"):
+                    pass                    # a test is running: hands off
                 elif node.agent and self.path in ("/api/goto", "/api/halt", "/api/drive"):
                     pass                    # with an agent the human only talks
                 elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human:'

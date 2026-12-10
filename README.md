@@ -11,7 +11,7 @@ Branch `ros2-mujoco`, local only.
 1. `setup.bat` (once): creates the ROS 2 + MuJoCo env in `C:\r4` and downloads the household objects
    (Poly Haven, CC0, about 45 MB). Put your OpenRouter key in `.env` if you want to use the LLM agents.
 2. `start.bat`: converts the scenes on the first run (`tools/convert_all.py`, 1–2 min), then opens
-   http://localhost:8080 and starts the long house in sandbox mode (no agent). Pick an agent above the chat; it takes over the running robot.
+   http://localhost:8080 and starts the long house with no agent (manual control). Pick an agent above the chat; it takes over the running robot.
 
 ### AI model: internet or local
 
@@ -43,7 +43,7 @@ $env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\co
 Headless runs (for batches and the future benchmark server):
 
 ```powershell
-$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/my_agent.py --duration 120 --out output/run1
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/template.py --duration 120 --out output/run1
 ```
 
 Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus per-tick logs.
@@ -54,12 +54,12 @@ server does not change the result. `--duration` counts simulated seconds only.
 ### Score an agent
 
 100 tasks (talking, looking, driving, finding, hiding, pushing, remembering), each with its start point and an
-automatic pass rule: [tests/questions.md](tests/questions.md). To try one by hand, pick it in the **Test task** menu
-of the web page: the arena starts again with the robot at the task's point, facing its way, and the message in the
-chat box.
+automatic pass rule: [tests/questions.md](tests/questions.md). On the web page, pick one in the **Test task** menu:
+the robot starts at the task's point, does it with the agent chosen above the chat, and gets PASS or FAIL. **Run all**
+does all 100, **Stop** ends it. Without the page:
 
 ```powershell
-$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\validate.py --agent agents/my_agent.py
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\validate.py --agent agents/template.py
 ```
 
 `--oracle` instead of `--agent` runs a built-in perfect solver: after changing the scene, the tasks or the robot it

@@ -123,7 +123,7 @@ Everything an agent can do and sense:
 
 ## The example agents and the AI
 
-Template: `agents/my_agent.py`, a `StepAgent` with five tools. Copy the file to make your own: every `.py` file in
+Template: `agents/template.py`, a `StepAgent` with five tools. Copy the file to make your own: every `.py` file in
 `agents/` appears in the web page's agent menu.
 
 The AI is asked with standard LLM tool calling:

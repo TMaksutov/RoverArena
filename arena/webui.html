@@ -3,6 +3,7 @@
 <style>.lg .me{font-weight:bold}.lg{padding-top:4px!important;overflow-x:hidden;overflow-y:auto;overflow-wrap:anywhere;min-width:0;padding:0 6px 4px;font:12px monospace;min-height:0}.lg .tag{position:sticky;top:0;display:block;background:#c3c7cd;padding:3px 0;margin:0 -6px 2px;padding-left:6px;opacity:.8}
 .keypad{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:5;display:grid;grid-template-columns:repeat(3,26px);gap:3px;pointer-events:none}.keypad b{height:24px;line-height:24px;text-align:center;font-size:13px;color:#ddd;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);border-radius:5px}.keypad b.on{background:rgba(255,170,40,.85);color:#000;border-color:#ffb040}
 body{margin:0;font:14px system-ui,sans-serif;background:#9aa0a8;color:#161b22;display:grid;grid-template-columns:calc((100vh - 24px)/2*16/9) 1fr;grid-template-rows:1fr 1fr;gap:8px;padding:8px;box-sizing:border-box;height:100vh}
+#scene,#task{flex:1;min-width:0}#st{flex-basis:100%;height:16px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header{padding:6px 10px;flex-wrap:wrap;background:#c3c7cd;border:1px solid #848b95;border-radius:8px;display:flex;gap:8px;align-items:center}
 select,input,button{background:#d9dce0;color:#161b22;border:1px solid #7d848e;border-radius:4px;padding:4px 8px}
 button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-radius:8px;background:#c3c7cd;overflow:hidden;min-height:0}
@@ -15,7 +16,7 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-ra
 
 <div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
 <div class="col"><header>
- <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><select id="task" style="max-width:210px" title="Test task: the robot starts at its point, the message is in the chat box"></select><span id="st"></span>
+ <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><select id="task" title="Test task: pick one and the robot does it"></select><button id="runall" title="Run and judge all the test tasks" style="white-space:nowrap">Run all</button><span id="st"></span>
 </header><div class="pane"><canvas id="map"></canvas><span class="tag">Map<span id="maptip">: click = go, Ctrl+click = more places, right click = stop</span></span></div></div>
 <div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><img id="view" alt=""><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
 <div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div style="display:flex;gap:4px;margin:4px"><select id="agent" style="flex:1;min-width:0" title="Agent"></select><select id="llm" style="flex:1;min-width:0" title="AI model"></select><button id="restart" title="Restart the simulation, the agent and the chat">↻</button></div><div id="model" style="margin:0 6px 4px;font-size:12px;color:#333"></div><div id="tele" style="margin:0 4px 4px;padding:2px 6px;border:1px solid #889;border-radius:4px;font-size:12px;white-space:pre-wrap;overflow:auto;max-height:55%;flex:none;display:none"></div><div id="login" class="lg" style="flex:1"></div><input id="chat" autocomplete="off" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"></div></div>
@@ -28,27 +29,27 @@ const lanes={};function send(u,b){const l=lanes[u]||(lanes[u]={busy:false,next:n
 const SP=location.protocol+'//'+location.hostname+':'+(+(location.port||80)+1);
 (async()=>{const c=await (await fetch('/api/config')).json();
  $('scene').innerHTML=c.scenes.map(s=>`<option>${s}</option>`).join('');
- $('agent').innerHTML='<option value="">No agent (sandbox)</option>'+c.agents.map(s=>`<option>${s}</option>`).join('');
+ $('agent').innerHTML='<option value="">No agent (manual control)</option>'+c.agents.map(s=>`<option value="${s}">${s.split('/').pop()}</option>`).join('');
  $('llm').innerHTML=Object.entries(c.models||{}).map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
  tasks=c.tasks||[];$('task').innerHTML='<option value="">Test task...</option>'+tasks.map((t,i)=>`<option value="${i}" title="passes when: ${t.rule.replace(/"/g,'&quot;')}">${t.id}. ${t.msgs[0]}</option>`).join('');
  pick($('scene'),'hssd_house_long');
  const r=await (await fetch('/api/state?since=0')).json();       // default demo: start it unless something is already running
  if(!r.running&&!r.ever)$('start').click()})();
-let tasks=[],todo=[];
+let tasks=[];
 const pick=(el,part)=>{for(const o of el.options)if(o.value.includes(part))el.value=o.value};
-function start(){const t=tasks[$('task').value];   // with a task: the robot starts at its point, facing its way
- todo=t?t.msgs.slice():[];$('chat').value=todo.shift()||'';
- $('task').title=t?'passes when: '+t.rule:'Test task: the robot starts at its point, the message is in the chat box';
- if(t)for(const o of $('scene').options)if(o.value.includes('hssd_house_long'))$('scene').value=o.value;
- if(t&&!$('agent').value){pick($('agent'),'my_agent');mode()}   // a task needs the chat: take the template agent
- return post('/api/start',{scene:$('scene').value,agent:$('agent').value,spawn:t&&t.spawn})}
+function test(n){if(!$('agent').value){pick($('agent'),'template');mode()}   // a test needs an agent: the template
+ $('chat').value='';return post('/api/test',{task:n,agent:$('agent').value})}
+function start(){const t=tasks[$('task').value];   // with a task picked: run and judge it
+ $('task').title=t?'passes when: '+t.rule:'Test task: pick one and the robot does it';
+ return t?test(t.id):post('/api/start',{scene:$('scene').value,agent:$('agent').value})}
 $('start').onclick=start;
-$('task').onchange=()=>{$('task').blur();start().then(()=>$('chat').focus())};
+$('task').onchange=()=>{$('task').blur();start()};
+$('runall').onclick=()=>{$('task').value='';test(0)};
 $('restart').onclick=$('start').onclick;                  // everything fresh: simulation, agent (and its memory), chat
 $('agent').onchange=()=>{post('/api/agent',{agent:$('agent').value});$('agent').blur();mode()};   // swaps the agent, the robot stays where it is
 $('llm').onchange=()=>{post('/api/model',{model:$('llm').value});$('llm').blur()};   // the agent starts again with that model
 $('stop').onclick=()=>post('/api/stop');
-$('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=todo.shift()||''}};
+$('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=''}};
 function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}
 startStreams();
 let lastInfo=null,run=null,lastLine={},first='';
@@ -69,7 +70,8 @@ async function poll(){try{let r=await (await fetch('/api/state?since='+next)).js
   const d=document.createElement('div');d.className=/^you:/.test(txt)?'me':e.kind;d.textContent=txt;const c=document.createElement('span');c.className='n';d.appendChild(c);
   lastLine[side]={key,n:1,c};const stick=box.scrollTop+box.clientHeight>=box.scrollHeight-30;box.appendChild(d);while(box.children.length>600)box.children[0].remove();if(stick)box.scrollTop=1e9}
 next=r.next;
- $('st').textContent=r.running?(st?`t=${st.time.toFixed(0)}s · ${st.motion.state} · bumps ${st.bumps||0}`:'starting...'):'stopped';
+ $('chat').disabled=!!(r.test&&r.running);
+ $('st').title=$('st').textContent=(r.test?r.test+' · ':'')+(r.running?(st?`t=${st.time.toFixed(0)}s · ${st.motion.state} · bumps ${st.bumps||0}`:'starting...'):'stopped');
 }catch(e){}setTimeout(poll,100)}poll();
 // map
 const cv=$('map'),ctx=cv.getContext('2d');let M=null;

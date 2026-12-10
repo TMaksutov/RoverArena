@@ -1,6 +1,6 @@
 """Headless run for batches / the future benchmark server (realtime, or --fast):
 
-    python tools/run_headless.py --scene build/scenes/office --agent agents/my_agent.py \
+    python tools/run_headless.py --scene build/scenes/office --agent agents/template.py \
         --task "..." --duration 120 --out output/run1
 
 Starts arena.sim_node and arena.agent_node, waits until the robot finishes or the time is up, prints and

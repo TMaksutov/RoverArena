@@ -2,8 +2,9 @@
 Run the test tasks (tests/tasks.py) and judge each one: PASS or FAIL, with the reason.
 
     python tools/validate.py --oracle                          # every task with a perfect solver: proves they can be passed
-    python tools/validate.py --agent agents/my_agent.py  # score an agent
+    python tools/validate.py --agent agents/template.py  # score an agent
     python tools/validate.py --agent ... --only 1-10,42        # some tasks
+    python tools/validate.py --agent ... --show                # as the web page runs it: seen there, at real speed
     python tools/validate.py --list tests/questions.md         # the tasks as a readable list
 
 The simulator runs inside this process and in lockstep: the world stands still while the agent thinks, and no
@@ -78,7 +79,7 @@ def oracle_agent(task):
 class Run:
     """One task: a fresh simulator and a fresh agent."""
 
-    def __init__(self, task, agent_path, folder):
+    def __init__(self, task, agent_path, folder, show=False):
         import mujoco
         from std_msgs.msg import String
         from arena.agent_node import decide, observation
@@ -92,7 +93,9 @@ class Run:
                             seed=0, fast=True, wait_agent=True, stop_when_finished=False)
         self.sim = SimNode(a)
         self.state, self.photo = None, None
-        self.sim.pub_state.publish = lambda m: setattr(self, "state", json.loads(m.data))
+        self.show, self.next_picture = show, 0.0
+        send = self.sim.pub_state.publish
+        self.sim.pub_state.publish = lambda m: (setattr(self, "state", json.loads(m.data)), show and send(m))
         self.sim.publish_photo = lambda rgb: setattr(self, "photo", rgb)
         self.agent = load_agent(agent_path, {}) if agent_path else oracle_agent(task)
         self.view = open_map(self.sim.map_dir)
@@ -119,7 +122,15 @@ class Run:
         d = self.decide(self.agent, self.view, self.observation(s, self.photo if s.get("photo_t") is not None else None))
         d["step"] = s["step"]
         sim.on_action(self.String(data=json.dumps(d, default=str)))
-        sim.physics(sim.substeps)
+        if not self.show:
+            return sim.physics(sim.substeps)
+        for _ in range(3):                             # three pictures per tick for the web page, at real speed
+            sim.physics(sim.substeps // 3)
+            sim.read_messages()                        # the 3D view can be turned
+            sim.live_views()
+            self.next_picture = max(self.next_picture + 1 / 30, time.perf_counter())
+            time.sleep(self.next_picture - time.perf_counter() if self.next_picture > time.perf_counter() else 0)
+        sim.physics(sim.substeps % 3)
 
     def step(self, spec, log):
         """Send the message, run until the answer (or its time), return what happened."""
@@ -205,32 +216,55 @@ class Run:
         return why
 
 
-def run_task(task, agent_path, out):
+class Tee:
+    """--show: what goes to the task's log goes to the web page too."""
+
+    def __init__(self, *files):
+        self.files = files
+
+    def write(self, text):
+        for f in self.files:
+            f.write(text)
+
+    def flush(self):
+        for f in self.files:
+            f.flush()
+
+
+def run_task(task, agent_path, out, show=False):
     folder = os.path.join(out, f"task_{task['id']:03d}")
     os.makedirs(folder, exist_ok=True)
-    t0, why, calls = time.time(), [], 0
-    with open(os.path.join(folder, "log.txt"), "w", encoding="utf-8") as log, \
-            contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-        run = None
-        try:
-            run = Run(task, agent_path, folder)
-            run.tick()                                 # the agent starts, nothing to do yet
-            home = run.sim.pose()
-            for i, spec in enumerate(task["steps"]):
-                r = run.step(spec, log)
-                why += [(f"step {i + 1}: " if len(task["steps"]) > 1 else "") + w for w in run.judge(spec, r, home)]
-            calls = run.sim.usage["calls"]
-        except Exception as error:                     # a crash is a failed task, not a stopped run
-            import traceback
-            traceback.print_exc()
-            why.append(f"crash: {type(error).__name__}: {error}")
-        finally:
-            if run:
-                run.sim.log_f.close()
-                run.sim.tools_f.close()
-                run.sim.destroy_node()
+    t0 = time.time()
+    if show:
+        print(f"--- task {task['id']}: passes when {rules(task)}", flush=True)
+    with open(os.path.join(folder, "log.txt"), "w", encoding="utf-8") as log:
+        out_to = Tee(log, sys.stdout) if show else log
+        with contextlib.redirect_stdout(out_to), contextlib.redirect_stderr(out_to):
+            why, calls = run_in(task, agent_path, folder, log, show)
     return {"id": task["id"], "kind": task["kind"], "msg": task["steps"][0]["msg"], "passed": not why, "why": why,
             "calls": calls, "seconds": round(time.time() - t0, 1)}
+
+
+def run_in(task, agent_path, folder, log, show):
+    why, calls, run = [], 0, None
+    try:
+        run = Run(task, agent_path, folder, show)
+        run.tick()                                 # the agent starts, nothing to do yet
+        home = run.sim.pose()
+        for i, spec in enumerate(task["steps"]):
+            r = run.step(spec, log)
+            why += [(f"step {i + 1}: " if len(task["steps"]) > 1 else "") + w for w in run.judge(spec, r, home)]
+        calls = run.sim.usage["calls"]
+    except Exception as error:                     # a crash is a failed task, not a stopped run
+        import traceback
+        traceback.print_exc()
+        why.append(f"crash: {type(error).__name__}: {error}")
+    finally:
+        if run:
+            run.sim.log_f.close()
+            run.sim.tools_f.close()
+            run.sim.destroy_node()
+    return why, calls
 
 
 def numbers(text):
@@ -245,8 +279,8 @@ def describe(path):
     """The tasks as markdown."""
     lines = ["# The 100 test tasks", "", "Made from tests/tasks.py by `python tools/validate.py --list`: do not edit.",
              "Start = where the robot is (x, y in metres, yaw in degrees, 0 = right on the map). On the web page pick the",
-             "task in the menu above the map: the arena starts again with the robot there and the message in the chat",
-             "box, press Enter. Every message needs an answer unless a time is given.", "",
+             "task in the menu above the map: the robot starts there, does it and gets PASS or FAIL. **Run all** does",
+             "all of them. Every message needs an answer unless a time is given.", "",
              "| # | start | message | passes when |", "|---|---|---|---|"]
     for t in TASKS:
         msgs = [(f"{i + 1}. " if len(t["steps"]) > 1 else "") + s["msg"]
@@ -265,6 +299,7 @@ def main():
     ap.add_argument("--only", help="task numbers, e.g. 1-10,42")
     ap.add_argument("--kind", help="only this kind of task (chat, see, drive, go, find, ...)")
     ap.add_argument("--out", help="folder for logs and results.json")
+    ap.add_argument("--show", action="store_true", help="show the run on the web page (it starts this itself)")
     ap.add_argument("--list", metavar="FILE", help="write the tasks as markdown and stop")
     a = ap.parse_args()
     if a.list:
@@ -293,7 +328,7 @@ def main():
     results = []
     try:
         for t in tasks:
-            r = run_task(t, agent, out)
+            r = run_task(t, agent, out, a.show)
             results.append(r)
             print(f"{'PASS' if r['passed'] else 'FAIL'} {r['id']:3d} [{r['kind']}] {r['msg']}"
                   + ("" if r["passed"] else "  -- " + "; ".join(r["why"])), flush=True)

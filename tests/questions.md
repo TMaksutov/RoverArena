@@ -2,8 +2,8 @@
 
 Made from tests/tasks.py by `python tools/validate.py --list`: do not edit.
 Start = where the robot is (x, y in metres, yaw in degrees, 0 = right on the map). On the web page pick the
-task in the menu above the map: the arena starts again with the robot there and the message in the chat
-box, press Enter. Every message needs an answer unless a time is given.
+task in the menu above the map: the robot starts there, does it and gets PASS or FAIL. **Run all** does
+all of them. Every message needs an answer unless a time is given.
 
 | # | start | message | passes when |
 |---|---|---|---|

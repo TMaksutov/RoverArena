@@ -321,8 +321,10 @@ class SimNode(Node):
         # the log people read: short plain lines (full details are in tools.jsonl)
         if name == "finish":
             print(f"[robot] says: {args.get('answer', 'done')}", flush=True)
-        elif name == "result":                    # only trouble: success needs no second line
-            if "blocked" in str(result):
+        elif "blocked" in str(result):
+            print(f"[robot] failed: {plain(result).replace('blocked: ', '')}", flush=True)
+        elif name == "result":                    # success needs no second line
+            if "in the way" in str(result):
                 print(f"[robot] {plain(result)}", flush=True)
         elif name in ("move", "turn", "go_to") and result != "map click":
             print(f"[robot] tool: {plain(result)}", flush=True)

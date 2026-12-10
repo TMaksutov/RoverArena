@@ -31,11 +31,11 @@ from arena.llm import tool
 # The robot's commands as AI tools: give them to think(..., tools=TOOLS) and return self.do(calls, usage).
 TOOLS = [
     tool("move", "drive straight ahead; meters, negative is back. The robot cannot move sideways: "
-                 "to go left or right, first turn that side (90), then move", meters="number"),
-    tool("turn", 'turn on the spot; side is "left" or "right"', side="string", degrees="number"),
-    tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", u="integer", v="integer"),
-    tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", u="integer", v="integer"),
-    tool("done", "talk to the human and stop: answer a greeting or question, say what you did, or ask", text="string"),
+                 "to go left or right, first turn that side (90), then move", saw="string", meters="number"),
+    tool("turn", 'turn on the spot; side is "left" or "right"', saw="string", side="string", degrees="number"),
+    tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
+    tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
+    tool("done", "talk to the human and stop: answer a greeting or question, say what you did, or ask", saw="string", text="string"),
 ]
 
 
@@ -131,7 +131,15 @@ class StepAgent(BaseAgent):
 
     def do(self, calls: list, usage: Optional[dict] = None) -> Action:
         """The AI's tool calls [(name, args), ...]: they run in this order, each after the one before."""
-        self._queue, self._sent = list(calls), None
+        self._queue, self._sent = [], None
+        saw = ""
+        for name, args in calls:
+            said = str(args.pop("saw", ""))[:200]           # every command also says what is in the photo
+            saw = saw or said
+            self._queue.append((name, args))
+        if saw:
+            self._remember(f"you saw: {saw}")
+            print(f"sees: {saw}", flush=True)
         return Action(usage=usage)
 
     def _remember(self, line: str) -> None:
@@ -141,7 +149,7 @@ class StepAgent(BaseAgent):
         """A command failed: forget the rest and let step() decide again."""
         self._queue = []
         self._remember(why)
-        print(why, flush=True)
+        print(f"failed: {why}", flush=True)
 
     def act(self, robot: Observation) -> Action:
         bumped, self._bumped = robot.collided and not self._bumped, robot.collided
@@ -164,7 +172,7 @@ class StepAgent(BaseAgent):
             self._give_up("that point of the photo is not a place to drive to")
         moving = robot.motion.get("state") in ("driving", "turning", "moving")
         if moving and bumped:
-            self._give_up("you bumped into something and stopped")
+            self._give_up("bumped into something and stopped")
             return Action(cancel=True)
         if moving and robot.path and math.dist(robot.pose[:2], robot.path[-1]) < 0.3:
             return Action(cancel=True)                          # close enough
@@ -172,7 +180,8 @@ class StepAgent(BaseAgent):
             return Action()
         if self._sent is not None and robot.nav.get("state") == "blocked":
             self._sent = None
-            self._give_up("the way is blocked")
+            self._queue = []                                    # the sim already logged why
+            self._remember(f"failed: {robot.nav.get('text', 'the way is blocked')}")
         if self._queue:
             self._sent = robot.time
             return self._command(robot, *self._queue.pop(0))
@@ -198,9 +207,9 @@ class StepAgent(BaseAgent):
                 meters = float(args["meters"])
                 free = max(0.0, round(robot.front_m - 0.2, 2))   # never trust the AI blindly
                 if meters > free:                                # drive only as far as there is room
-                    note = f"only {free:.1f} m free ahead"
+                    note = f"something is in the way, only {free:.1f} m free ahead"
                     self._remember(note)
-                    print(note, flush=True)
+                    print(f"{'failed' if free < 0.1 else 'shortened'}: {note}", flush=True)
                     if free < 0.1:
                         self.goal, self._queue = "", []
                         return Action(finish="I cannot move forward, something is in the way.")
@@ -212,5 +221,5 @@ class StepAgent(BaseAgent):
                 spot = [min(float(args["u"]), 999) * width / 1000, min(float(args["v"]), 999) * height / 1000]
                 return Action(pixel_to_map=[spot]) if name == "photo_click" else Action(map_click=spot)
         except (KeyError, TypeError, ValueError):                # strange arguments: skip this one
-            pass
+            print(f"failed: strange command {name} {args}", flush=True)
         return Action()

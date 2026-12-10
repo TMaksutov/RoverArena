@@ -230,9 +230,9 @@ class Navigator:
 
     def stop(self) -> None:
         """Action(cancel=True): stop whatever runs (go_to, turn, move) and stand still."""
-        was = self.cmd
+        if self.state in ("driving", "turning", "moving"):     # a finished drive keeps its "moved ..." text
+            self.text = f"cancelled {self.cmd}" if self.cmd else "stopped"
         self.state, self.path, self.remaining, self.cmd = "idle", [], None, None
-        self.text = f"cancelled {was}" if was else "stopped"
         self._halt = True
 
     def move(self, dist, pose) -> None:

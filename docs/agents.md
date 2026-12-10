@@ -34,6 +34,8 @@ The AI answers with one or **several** tool calls; `return self.do(calls, usage)
 | `map_click` | u, v (0–1000) | drive to a point on the map picture |
 | `done` | text | stop, tell the human, report the task as finished (a question to the human also ends the task) |
 
+Every tool also has `saw`: what the AI sees in the photo. It is logged and kept in `history`.
+
 If a drive is blocked or the robot bumps, the rest of the commands is dropped and `step` runs again.
 
 ## Full control: `act(obs) -> Action`

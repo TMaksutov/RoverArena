@@ -111,22 +111,25 @@ class Web(Node):
         threading.Thread(target=self._read, args=(p, tag), daemon=True).start()
         return p
 
-    show_prompt = True
+    rules = ""
 
     def _read(self, p, tag):
         for line in p.stdout:
             line = "".join(c for c in line if c.isprintable()).rstrip()
-            if line.startswith("PROMPT "):               # what the agent asks the AI: only the first one per message
-                if self.show_prompt:
-                    self.show_prompt = False
-                    self.add("prompt", json.loads(line[7:]))
+            if line.startswith("PROMPT "):               # what the agent asks the AI
+                rules = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))[0]   # the values are live on the page
+                if rules and rules != self.rules:        # the fixed part is shown once
+                    self.rules = rules
+                    self.add("rules", rules)
                 continue
-            if line.startswith("[robot] human:") or line.startswith("[INFO]"):
-                self.show_prompt = True
+            if line.startswith("[INFO]"):                # a new agent process
+                self.rules = ""
             if line and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
                 line = re.sub(r"^\[(INFO|WARN)\] \[[\d.]+\] \[\w+\]: ", "", line)    # ROS log prefix
                 line = re.sub(r"^Arena running, output -> .*", "Arena running", line)
-                self.add("tool" if line.startswith("[robot] tool:") else "sys", line if tag == "sim" else f"[{tag}] {line}")
+                said = re.match(r"(?:\[robot\] )?(sees|failed|shortened|says|tool):", line)
+                kind = {"sees": "saw", "failed": "fail", "shortened": "fail", "tool": "tool"}.get(said[1], "sys") if said else "sys"
+                self.add(kind, line if tag == "sim" or said else f"[{tag}] {line}")
 
     def stop(self):
         self._kill(self.procs)

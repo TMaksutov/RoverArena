@@ -9,7 +9,9 @@ from arena.llm import think
 #   photo_click(u, v)    drive to a point seen in the camera photo; u, v from 0 to 1000
 #   map_click(u, v)      drive to a point on the map picture; u, v from 0 to 1000
 #   done(text)           stop and tell the human: an answer, a report or a question
-# The AI may give several at once; the robot runs them one after another.
+# Several movements together: the AI simply calls several tools in ONE answer, for example
+#   turn(-90), move(1), turn(45), done("I am there")
+# think() returns them as a list and self.do() runs them in that order, each after the one before.
 
 
 class Agent(StepAgent):

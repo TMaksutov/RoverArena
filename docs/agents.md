@@ -111,7 +111,8 @@ calls, usage = think("turn to the door", obs.rgb, tools=TOOLS, thinking=False)
 ```
 
 You choose the tools and the question. Thinking on or off is the only AI setting: the model is the same for
-everyone (thinking is much slower). The key is read from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.
+everyone (thinking is much slower). For practice at home, `.env` says where the model runs: OpenRouter
+(`OPENROUTER_API_KEY`) or your own GPU (`LLM=local`, see the README). Never commit `.env`.
 
 ## Other ROS 2 nodes (local experiments, not accepted as a submission)
 

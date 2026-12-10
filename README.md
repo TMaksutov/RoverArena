@@ -13,6 +13,17 @@ Branch `ros2-mujoco`, local only.
 2. `start.bat`: converts the scenes on the first run (`tools/convert_all.py`, 1–2 min), then opens
    http://localhost:8080 and starts the long house in sandbox mode (no agent). Pick an agent above the chat; it takes over the running robot.
 
+### AI model: internet or local
+
+By default the agents use OpenRouter. To run the model on your own GPU instead, put `LLM=local` in `.env`;
+`start.bat` then also starts `local_llm.bat` (llama.cpp server on port 8090, model Qwen3.5-4B; it takes about
+5.3 GB of GPU memory, tight but possible on a Jetson Orin Nano 8 GB, where the smaller `Q4_K_M` file is safer). Files, outside the repository (`LLM_HOME` changes the folder, default `D:\ai-models`):
+
+- `llama.cpp\`: a Windows CUDA release of [llama.cpp](https://github.com/ggml-org/llama.cpp/releases), both the
+  `llama-*-bin-win-cuda-12.4-x64.zip` and `cudart-*` zips (12.4 still supports GTX 10-series cards).
+- `Qwen3.5-4B\`: `Qwen3.5-4B-Q8_0.gguf` and `mmproj-Qwen3.5-4B-Q8_0.gguf` from
+  [ggml-org/Qwen3.5-4B-GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF) (no account needed).
+
 In the UI:
 - **Map**: click to go, right click to stop.
 - **Arrow keys**: drive.

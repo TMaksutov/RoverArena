@@ -34,7 +34,7 @@ Calling `C:\r4\python.exe` directly fails (exit 127, because the env is not acti
 The full list is in the docstring of `arena/sim_node.py`. In short:
 
 - out: `/clock`, `/tf`, `/odom`, `/map` (latched), `/arena/info` (latched JSON), `/arena/state` (10 Hz JSON),
-  `/camera/image_raw` + `/camera/depth` (only after a `look`), `/arena/live/camera` + `/arena/live/view` (JPEG,
+  `/camera/image_raw` (only after a `look`), `/arena/live/camera` + `/arena/live/view` (JPEG,
   only while subscribed)
 - in: `/cmd_vel`, `/arena/action` (JSON Action), `/arena/chat`, `/arena/ui`, `/arena/view_cmd`
 

@@ -3,7 +3,7 @@ Run an arena agent (agents/<name>/agent.py, a BaseAgent with act(obs) -> Action)
 
     python -m arena.agent_node agents/my_agent/agent.py [--config '{"key": "value"}']
 
-The node subscribes to /arena/info, /arena/state, /camera/image_raw, /camera/depth and publishes
+The node subscribes to /arena/info, /arena/state, /camera/image_raw and publishes
 /arena/action (JSON of arena.agent_api.Action). act() runs in its own thread: while the agent thinks, newer states
 are merged (human messages are kept, the latest photo and pixel answers win), and the robot keeps its last command.
 
@@ -37,8 +37,6 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, relia
 
 
 def img_to_np(m: Image):
-    if m.encoding == "32FC1":
-        return np.frombuffer(bytes(m.data), np.float32).reshape(m.height, m.width).copy()
     return np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.width, 3).copy()
 
 
@@ -49,14 +47,13 @@ class AgentNode(Node):
         self.agent = None
         self.lock = threading.Condition()
         self.pending = None          # merged Observation waiting for the agent
-        self.photos = {}             # stamp (sim s, rounded) -> [rgb, depth]
+        self.photos = {}             # stamp (sim s, rounded) -> rgb
         self.parked = []             # states waiting for their photo
         self.ready = False
         self.pub = self.create_publisher(String, "/arena/action", 10)
         self.create_subscription(String, "/arena/info", self.on_info, LATCHED)
         self.create_subscription(String, "/arena/state", self.on_state, 10)
-        self.create_subscription(Image, "/camera/image_raw", lambda m: self.on_img(m, 0), 5)
-        self.create_subscription(Image, "/camera/depth", lambda m: self.on_img(m, 1), 5)
+        self.create_subscription(Image, "/camera/image_raw", self.on_img, 5)
         threading.Thread(target=self.worker, daemon=True).start()
 
     # ---- ROS side
@@ -78,9 +75,9 @@ class AgentNode(Node):
     def key(t):
         return None if t is None else round(float(t), 3)
 
-    def on_img(self, m: Image, idx: int):
+    def on_img(self, m: Image):
         k = self.key(m.header.stamp.sec + m.header.stamp.nanosec * 1e-9)
-        self.photos.setdefault(k, [None, None])[idx] = img_to_np(m)
+        self.photos[k] = img_to_np(m)
         for s in list(self.parked):
             self.try_state(s)
         for old in sorted(self.photos)[:-4]:
@@ -94,19 +91,19 @@ class AgentNode(Node):
             self.parked.append(s)
             self.try_state(s)
         else:
-            self.deliver(s, None, None)
+            self.deliver(s, None)
 
     def try_state(self, s):
         p = self.photos.get(self.key(s["photo_t"]))
-        if p and p[0] is not None and p[1] is not None and s in self.parked:
+        if p is not None and s in self.parked:
             self.parked.remove(s)
-            self.deliver(s, p[0], p[1])
+            self.deliver(s, p)
         elif len(self.parked) > 5 and s in self.parked:       # a photo got lost: do not wait for it
             self.parked.remove(s)
-            self.deliver(s, None, None)
+            self.deliver(s, None)
 
-    def deliver(self, s, rgb, depth):
-        o = Observation(step=s["step"], time=s["time"], rgb=rgb, depth=depth, collided=bool(s["collided"]),
+    def deliver(self, s, rgb):
+        o = Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]),
                         task=s.get("task", ""), pose=tuple(s["pose"]), nav=s.get("nav") or {},
                         front_m=s.get("front_m"), motion=s.get("motion") or {},
                         pixels=s.get("pixels") or [],
@@ -117,7 +114,7 @@ class AgentNode(Node):
             if p is not None:                      # the agent is still busy: merge, do not lose anything
                 o.human = p.human + o.human
                 if o.rgb is None:
-                    o.rgb, o.depth = p.rgb, p.depth
+                    o.rgb = p.rgb
                 if not o.pixels:
                     o.pixels = p.pixels
                 o.collided = o.collided or p.collided

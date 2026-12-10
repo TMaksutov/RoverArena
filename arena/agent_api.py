@@ -45,14 +45,13 @@ class Observation:
 
     Pose, bump, front_m and nav arrive every tick (control_hz, default 10 Hz).
     The camera works only on request: send Action(look=True) and the next obs carries
-    rgb/depth; after that look is refused for look_cooldown_s (default 5 s of sim time). The map of the scene
+    rgb; after that look is refused for look_cooldown_s (default 5 s of sim time). The map of the scene
     comes once, before the first tick: info["map_dir"] (see arena/mapdata.py).
     """
 
     step: int                      # control tick index (0, 1, 2, ...)
     time: float                    # simulated seconds since start
     rgb: Optional[np.ndarray]      # camera HxWx3 uint8, only on the tick after Action(look=True); else None
-    depth: Optional[np.ndarray]    # depth of the same frame HxW float32 (metres); None like rgb
     collided: bool                 # bump sensor: touching something other than the floor
     task: str = ""                 # current natural-language task ("find the red chair", ...)
     pose: Optional[Tuple[float, float, float]] = None    # x, y (m), yaw (rad) in the map frame
@@ -75,7 +74,7 @@ class Action:
     report: Optional[Dict[str, Any]] = None  # answer for the scorer, e.g. {"found": "chair", "xy": [1, 2]}
     go_to: Optional[Any] = None   # [x, y] in metres: built-in planner drives there; "stop" stops
     turn: Optional[float] = None  # degrees, + = left: rotate in place by this much (send once)
-    look: bool = False            # take a photo: rgb + depth arrive with the next obs (cooldown, see obs.look)
+    look: bool = False            # take a photo: rgb arrives with the next obs (cooldown, see obs.look)
     move: Optional[float] = None  # metres, - = backwards: drive straight this far and stop (send once)
     cancel: bool = False          # stop go_to / turn / move right now and stand still
     finish: Any = None            # True (or an answer: {"xy": [x, y]} / "text"): "I am done", the run ends and is judged

@@ -11,7 +11,6 @@ ROS 2 interface (all topics in the global namespace; JSON in std_msgs/String whe
        /arena/state             String JSON, 10 Hz: pose, motion, front_m, nav, look, human,
                                 pixels, collided, task, photo_t (the sim time of the photo that came with it)
        /camera/image_raw        sensor_msgs/Image rgb8   a photo, only after a look request
-       /camera/depth            sensor_msgs/Image 32FC1  metres, same photo
        /arena/live/camera       sensor_msgs/CompressedImage  continuous robot camera (UI), only while subscribed
        /arena/live/view         sensor_msgs/CompressedImage  free 3D view (UI), only while subscribed
   in   /cmd_vel                 geometry_msgs/Twist      drive (cancels go_to); stops after 0.6 s of silence
@@ -160,7 +159,6 @@ class SimNode(Node):
         self.pub_info = self.create_publisher(String, "/arena/info", LATCHED)
         self.pub_map = self.create_publisher(OccupancyGrid, "/map", LATCHED)
         self.pub_rgb = self.create_publisher(Image, "/camera/image_raw", 5)
-        self.pub_depth = self.create_publisher(Image, "/camera/depth", 5)
         self.pub_live_cam = self.create_publisher(CompressedImage, "/arena/live/camera", 2)
         self.pub_live_view = self.create_publisher(CompressedImage, "/arena/live/view", 2)
         self.tf = TransformBroadcaster(self)
@@ -566,14 +564,13 @@ class SimNode(Node):
         m.data = b.getvalue()
         return m
 
-    def publish_photo(self, rgb, depth):
-        for pub, arr, enc, step in ((self.pub_rgb, rgb, "rgb8", CAM_W * 3), (self.pub_depth, depth, "32FC1", CAM_W * 4)):
-            m = Image()
-            m.header.stamp = self.stamp(self.sim_time)
-            m.header.frame_id = "camera"
-            m.height, m.width, m.encoding, m.step = CAM_H, CAM_W, enc, step
-            m.data = arr.tobytes()
-            pub.publish(m)
+    def publish_photo(self, rgb):
+        m = Image()
+        m.header.stamp = self.stamp(self.sim_time)
+        m.header.frame_id = "camera"
+        m.height, m.width, m.encoding, m.step = CAM_H, CAM_W, "rgb8", CAM_W * 3
+        m.data = rgb.tobytes()
+        self.pub_rgb.publish(m)
 
     @staticmethod
     def stamp(t):
@@ -622,7 +619,7 @@ class SimNode(Node):
             rgb, depth, eye, R = self.render_cam()
             self.look_frame = (depth, eye, R)
             self.photo_t = round(self.sim_time, 3)
-            self.publish_photo(rgb, depth)
+            self.publish_photo(rgb)
             photo = True
             self.look_pending = False
         # pixels

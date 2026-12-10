@@ -62,7 +62,7 @@ class Agent(BaseAgent):
 exists. See the field comments in `arena/agent_api.py`:
 
 - **Observation**: `pose`, `collided`, `front_m`, `motion`, `nav`, `look`, `pixels`,
-  `human`, and `rgb`/`depth` (only on the state that follows a `look`).
+  `human`, and `rgb` (only on the state that follows a `look`).
 - **Action**: `linear`/`angular` (held until the next action), `go_to` [x, y] (A* planner), `turn` (degrees),
   `move` (metres), `cancel`, `look` (5 s cooldown), `pixel_to_map` [[u, v], …] (photo pixel → map x, y),
   `report`, `finish`, `usage` (token counts for the logs).
@@ -81,7 +81,7 @@ Everything an agent can do and sense:
 ```
   COMMANDS  Action(...)                        SENSORS  robot....
     move=0.5       drive 0.5 m (-0.5 = back)     rgb      photo (only right after look=True)
-    turn=45        turn 45 degrees (+ = left)    depth    distance to every point of the photo, m
+    turn=45        turn 45 degrees (+ = left)
     linear=0.2     drive by hand, m/s            front_m  free space ahead, m
     angular=0.8    spin by hand, rad/s           collided True when touching something
     go_to=[x, y]   drive to a place on the map   pose     where you are: x, y, direction

@@ -24,16 +24,11 @@ class MapView:
     def world(self, u: float, v: float):
         return [round(self.x0 + u / self.scale * self.res, 2), round(self.y0 + (self.rows - v / self.scale) * self.res, 2)]
 
-    def draw(self, pose, visited, objects, path) -> np.ndarray:
+    def draw(self, pose, path) -> np.ndarray:
         picture = self.base.copy()
         pen = ImageDraw.Draw(picture)
-        if len(visited) > 1:                                            # orange: where the robot was
-            pen.line([self.pixel(*p) for p in visited], fill=(224, 160, 48), width=2)
         if len(path) > 1:                                               # green: where it is driving
             pen.line([self.pixel(*p) for p in path], fill=(50, 220, 50), width=2)
-        for p in objects:                                               # blue: objects it sees
-            u, v = self.pixel(*p)
-            pen.rectangle([u - 2, v - 2, u + 2, v + 2], fill=(50, 150, 255))
         (u, v), a = self.pixel(pose[0], pose[1]), pose[2]               # red arrow: the robot
         tip = [(u + r * math.cos(a + t), v - r * math.sin(a + t)) for r, t in ((12, 0), (9, 2.4), (9, -2.4))]
         pen.polygon(tip, fill=(255, 80, 80), outline=(255, 255, 255))

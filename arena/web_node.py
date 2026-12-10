@@ -64,8 +64,6 @@ class Web(Node):
             self.bumps += int(hit and not getattr(self, "_hit", False))     # count each new contact once
             self._hit = hit
             s["bumps"] = self.bumps
-            s.pop("seen", None)                      # the page does not draw these: smaller polls
-            s["visited"] = s.get("visited", [])[-200:]
             self.state = s
 
     def add(self, kind, text):

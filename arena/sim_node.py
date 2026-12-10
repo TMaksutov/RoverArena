@@ -8,7 +8,7 @@ ROS 2 interface (all topics in the global namespace; JSON in std_msgs/String whe
        /tf, /odom               tf2 / nav_msgs/Odometry  map -> base_link, ground-truth pose
        /map                     nav_msgs/OccupancyGrid   scene map (transient local), ROS map_server convention
        /arena/info              String JSON (transient local): robot_name, map_dir, camera, limits, task, ...
-       /arena/state             String JSON, 10 Hz: pose, motion, front_m, nav, visited, seen, look, human,
+       /arena/state             String JSON, 10 Hz: pose, motion, front_m, nav, look, human,
                                 pixels, collided, task, photo_t (the sim time of the photo that came with it)
        /camera/image_raw        sensor_msgs/Image rgb8   a photo, only after a look request
        /camera/depth            sensor_msgs/Image 32FC1  metres, same photo
@@ -52,7 +52,6 @@ from arena.navmap import Navigator, Planner       # noqa: E402
 
 CONTROL_HZ = 10
 LIVE_SLICES = 3          # live pictures per control tick: 30 per second
-VISIT_STEP, SEEN_CELL = 0.25, 0.25
 FRONT_MAX = 5.0
 FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
@@ -133,7 +132,6 @@ class SimNode(Node):
         self.manual_until = 0.0
         self.task = a.task
         self.human_inbox = []
-        self.visited, self.seen, self.seen_set = [], [], set()
         self.look_pending, self.look_ready_at, self.look_error = False, 0.0, None
         self.look_frame = None         # (depth, eye, R) of the last photo
         self.photo_t = None
@@ -607,11 +605,6 @@ class SimNode(Node):
             self.publish_photo(rgb, depth)
             photo = True
             self.look_pending = False
-            hfov = math.degrees(2 * math.atan(math.tan(math.radians(CAM_FOV) / 2) * CAM_W / CAM_H))
-            for c in self.raw_map.seen_cells(pose[0], pose[1], pose[2], hfov, cell=SEEN_CELL):
-                if c not in self.seen_set:
-                    self.seen_set.add(c)
-                    self.seen.append(c)
         # pixels
         pixels = []
         if self.pixel_queries:
@@ -621,8 +614,6 @@ class SimNode(Node):
             self.tool("pixel_to_map", f"{len(self.pixel_queries)} px", f"first [x, y, dist_m] = {res[0] if res else None}")
         self.pixel_queries = None
         # bookkeeping
-        if not self.visited or math.hypot(pose[0] - self.visited[-1][0], pose[1] - self.visited[-1][1]) >= VISIT_STEP:
-            self.visited.append((round(pose[0], 3), round(pose[1], 3)))
         front = self.front_m()
         human = []
         for t in self.human_inbox:
@@ -636,7 +627,7 @@ class SimNode(Node):
         motion = self.motion(v_lin, v_ang, front)
         state = {"step": self.step_i, "time": round(self.sim_time, 3), "pose": [round(p, 4) for p in pose],
                  "motion": motion, "front_m": front, "collided": self.bump, "task": self.task,
-                 "nav": self.nav.status(), "visited": self.visited, "seen": self.seen, "human": human,
+                 "nav": self.nav.status(), "human": human,
                  "pixels": pixels, "photo_t": self.photo_t if photo else None,
                  "look": {"ready_in_s": math.ceil(max(0.0, self.look_ready_at - self.sim_time - 1e-6) * 100) / 100,
                           "error": self.look_error},
@@ -646,12 +637,7 @@ class SimNode(Node):
         if nv.path and nv.target is not None:
             state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
                            "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
-        ui = self.pub_live_view.get_subscription_count() > 0
-        hits = self.scan_objects(pose)                        # blue dots, for the agent and the web map
-        self.nav.pl and self.nav.pl.set_seen(hits, self.sim_time)    # go_to plans around them
-        state["objects"] = hits
-        if ui:
-            state["ui_scan"] = hits
+        self.nav.pl and self.nav.pl.set_seen(self.scan_objects(pose), self.sim_time)   # go_to plans around them
         self.pub_state.publish(jstr(state))
         self.publish_pose(pose, v_lin, v_ang)
         self.log_tick(pose, state)

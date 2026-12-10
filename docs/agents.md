@@ -6,7 +6,7 @@ map's blue lidar points or scores.
 
 ## Submitting: one file
 
-You submit **one Python file** with a class `Agent(BaseAgent)`. Rules:
+You submit **one Python file** with a class `Agent(StepAgent)` or `Agent(BaseAgent)`. Rules:
 
 - Imports: the Python standard library, `numpy`, `PIL`, `arena.agent_api` and `arena.llm`. Nothing else.
 - Ask the AI only with `think()` from `arena.llm`. There is no other internet access.
@@ -18,7 +18,25 @@ For organisers: the check only reads the imports. It does not stop harmful code,
 submission isolated (a container with no internet except the AI calls, without `.env` or the scene files
 readable by the agent). That server is not built yet.
 
-## The interface: `act(obs) -> Action`
+## The easy way: `StepAgent`
+
+Write only `step(robot)`. It runs when there is something to decide: the human gave a goal, the robot stands still,
+all commands are done and there is a fresh photo. `StepAgent` listens to the chat (a message starting with "stop"
+stops), keeps `self.goal` and `self.history`, runs the commands one after another, stops on a bump and takes photos.
+
+The AI answers with one or **several** tool calls; `return self.do(calls, usage)` runs them in order. The tool list is `TOOLS` from `arena.agent_api`; the commands:
+
+| tool | arguments | what it does |
+|---|---|---|
+| `move` | meters | drive straight, negative is back; refused if there is not enough room ahead |
+| `turn` | degrees | left is positive, right is negative |
+| `photo_click` | u, v (0–1000) | drive to a point seen in the photo |
+| `map_click` | u, v (0–1000) | drive to a point on the map picture |
+| `done` | text | stop, tell the human, report the task as finished (a question to the human also ends the task) |
+
+If a drive is blocked or the robot bumps, the rest of the commands is dropped and `step` runs again.
+
+## Full control: `act(obs) -> Action`
 
 ```python
 from arena.agent_api import Action, BaseAgent
@@ -39,7 +57,7 @@ class Agent(BaseAgent):
 `arena/agent_node.py` runs it as a ROS 2 node. It shows up in the web UI agent list as soon as the file
 exists. See the field comments in `arena/agent_api.py`:
 
-- **Observation**: `pose`, `collided`, `front_m`, `motion`, `nav`, `visited`, `seen`, `look`, `pixels`,
+- **Observation**: `pose`, `collided`, `front_m`, `motion`, `nav`, `look`, `pixels`,
   `human`, and `rgb`/`depth` (only on the state that follows a `look`).
 - **Action**: `linear`/`angular` (held until the next action), `go_to` [x, y] (A* planner), `turn` (degrees),
   `move` (metres), `cancel`, `look` (5 s cooldown), `pixel_to_map` [[u, v], …] (photo pixel → map x, y),
@@ -48,8 +66,11 @@ exists. See the field comments in `arena/agent_api.py`:
 The sim checks every action. A malformed field is skipped and logged as an `error` tool line, so it never
 crashes the run.
 
-The agent has what the human has on the web page: `obs.map` is the same map picture, `obs.objects` the blue
-dots, `obs.path` the green path, and `Action(map_click=[u, v])` clicks on that picture to drive there.
+The agent has what the human has on the web page: `obs.map` is the same map picture, `obs.path` the green path,
+and `Action(map_click=[u, v])` clicks on that picture to drive there.
+
+The robot gives you no list of objects, no places you have been and nothing you have seen: finding and remembering
+is your job. Keep it in plain Python variables.
 
 Everything an agent can do and sense:
 
@@ -64,28 +85,25 @@ Everything an agent can do and sense:
     look=True      take a photo                  nav      result of the last go_to / move / turn
     pixel_to_map   photo point -> map place      pixels   answer to pixel_to_map
     map_click      click on the map picture      map      the map picture, like on the web page
-                                                 objects  points on things around you
                                                  path     the way go_to is driving now
     report={...}   tell the judges something     look     seconds until the camera is ready
     finish=...     "I am done"                   human    new chat messages
-    usage={...}    log what the AI call cost     visited  places you drove through
-                                                 seen     places your photos have shown
+    usage={...}    log what the AI call cost
                                                  task, time, step
   AT THE START  info: a folder for your memory, camera size, speed limits, the map files
 ```
 
 ## The example agent and the AI
 
-Template: `agents/my_agent/agent.py`. It uses every command, sensor and start-up value at least once (see the
-list above). Copy the folder to make your own. If you add a field to `arena/agent_api.py`, use it there too.
+Template: `agents/my_agent/agent.py`, a `StepAgent` with five tools. Copy the folder to make your own.
 
 The AI is asked with standard LLM tool calling:
 
 ```python
 from arena.llm import think, tool
 
-TOOLS = [tool("turn", "turn; left is positive, right is negative", degrees="number"), tool("finish", "you are done")]
-name, args, usage = think("turn to the door", obs.rgb, tools=TOOLS, thinking=False)
+TOOLS = [tool("turn", "turn; left is positive, right is negative", degrees="number"), tool("done", "you are done", text="string")]
+calls, usage = think("turn to the door", obs.rgb, tools=TOOLS, thinking=False)
 ```
 
 You choose the tools and the question. Thinking on or off is the only AI setting: the model is the same for

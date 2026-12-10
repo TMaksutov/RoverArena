@@ -1,4 +1,4 @@
-"""think(question, picture, ..., tools=[...]) -> (tool name, arguments, usage). The one way an agent asks the AI.
+"""think(question, picture, ..., tools=[...]) -> ([(tool name, arguments), ...], usage). The one way to ask the AI.
 
 Standard LLM tool calling (OpenAI-style API, through OpenRouter). The only setting is thinking on or off;
 the model is the arena's. The key is read from .env (OPENROUTER_API_KEY=...).
@@ -30,7 +30,7 @@ def think(question: str, *pictures, tools: list, thinking: bool = False):
         url = "data:image/jpeg;base64," + base64.b64encode(jpg.getvalue()).decode()
         content.append({"type": "image_url", "image_url": {"url": url}})
     body = {"model": MODEL, "temperature": 0.2, "tools": tools, "tool_choice": "required",
-            "reasoning": {"enabled": thinking}, "max_tokens": 2000 if thinking else 200,   # thoughts use tokens too
+            "reasoning": {"enabled": thinking}, "max_tokens": 2000 if thinking else 400,   # thoughts use tokens too
             "messages": [{"role": "user", "content": content}]}
     headers = {"Content-Type": "application/json",
                "Authorization": "Bearer " + os.environ.get("OPENROUTER_API_KEY", "")}
@@ -41,8 +41,8 @@ def think(question: str, *pictures, tools: list, thinking: bool = False):
                                          json.dumps(body).encode(), headers)
         reply = json.load(urllib.request.urlopen(request, timeout=60 if thinking else 20))
         usage = {"model": MODEL, "latency_s": time.time() - start, **reply.get("usage", {})}
-        call = reply["choices"][0]["message"]["tool_calls"][0]["function"]
-        return call["name"], json.loads(call["arguments"] or "{}"), usage
+        calls = [call["function"] for call in reply["choices"][0]["message"]["tool_calls"]]
+        return [(call["name"], json.loads(call["arguments"] or "{}")) for call in calls], usage
     except Exception as error:          # no key, no internet or no tool call: say why, the robot just waits
         print("AI error:", error)
-        return None, {}, usage
+        return [], usage

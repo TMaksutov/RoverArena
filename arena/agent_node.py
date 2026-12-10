@@ -108,9 +108,8 @@ class AgentNode(Node):
     def deliver(self, s, rgb, depth):
         o = Observation(step=s["step"], time=s["time"], rgb=rgb, depth=depth, collided=bool(s["collided"]),
                         task=s.get("task", ""), pose=tuple(s["pose"]), nav=s.get("nav") or {},
-                        front_m=s.get("front_m"), visited=[tuple(p) for p in s.get("visited", [])],
-                        seen=[tuple(p) for p in s.get("seen", [])], motion=s.get("motion") or {},
-                        pixels=s.get("pixels") or [], objects=[tuple(p) for p in s.get("objects", [])],
+                        front_m=s.get("front_m"), motion=s.get("motion") or {},
+                        pixels=s.get("pixels") or [],
                         path=[tuple(p) for p in (s.get("ui") or {}).get("nav_path", [])],
                         look=s.get("look") or {}, human=s.get("human") or [])
         with self.lock:
@@ -134,7 +133,7 @@ class AgentNode(Node):
                 o, self.pending = self.pending, None
             try:
                 if self.view:
-                    o.map = self.view.draw(o.pose, o.visited, o.objects, o.path)
+                    o.map = self.view.draw(o.pose, o.path)
                 act = self.agent.act(o)
                 if self.view and getattr(act, "map_click", None):     # a click on the map picture
                     act.go_to, act.map_click = self.view.world(*act.map_click[:2]), None

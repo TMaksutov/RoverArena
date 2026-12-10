@@ -20,17 +20,30 @@ or a class named ``Agent`` (subclass of BaseAgent, constructed as Agent(config))
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+from arena.llm import tool
+
+# The robot's commands as AI tools: give them to think(..., tools=TOOLS) and return self.do(calls, usage).
+TOOLS = [
+    tool("move", "drive straight; meters, negative is back", meters="number"),
+    tool("turn", "rotate counter-clockwise by degrees (ROS convention): left is positive, right is negative, "
+                 "e.g. right 90 is -90", degrees="number"),
+    tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", u="integer", v="integer"),
+    tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", u="integer", v="integer"),
+    tool("done", "talk to the human and stop: answer a greeting or question, say what you did, or ask", text="string"),
+]
 
 
 @dataclass
 class Observation:
     """Everything a robot perceives during one control tick.
 
-    Pose, bump, front_m, nav, visited and seen arrive every tick (control_hz, default 10 Hz).
+    Pose, bump, front_m and nav arrive every tick (control_hz, default 10 Hz).
     The camera works only on request: send Action(look=True) and the next obs carries
     rgb/depth; after that look is refused for look_cooldown_s (default 5 s of sim time). The map of the scene
     comes once, before the first tick: info["map_dir"] (see arena/mapdata.py).
@@ -45,12 +58,9 @@ class Observation:
     pose: Optional[Tuple[float, float, float]] = None    # x, y (m), yaw (rad) in the map frame
     nav: Dict[str, Any] = field(default_factory=dict)    # go_to / turn status: state, target, remaining_m, text
     front_m: Optional[float] = None    # free distance straight ahead from the front bumper, m (5 = nothing within 5 m)
-    visited: List[Tuple[float, float]] = field(default_factory=list)  # (x, y) every 0.25 m the robot drove, oldest first
-    seen: List[Tuple[float, float]] = field(default_factory=list)     # centres of 0.25 m squares any photo has shown (walls stop the view)
     motion: Dict[str, Any] = field(default_factory=dict)  # compact state, every tick: state, cmd, v, w, remaining, front_m, bump
     pixels: List[Dict[str, Any]] = field(default_factory=list)  # answers to Action.pixel_to_map (only on the next tick)
     look: Dict[str, Any] = field(default_factory=dict)   # camera: {"ready_in_s": s until look works again, "error": text or None}
-    objects: list = field(default_factory=list)   # [(x, y)] points on objects the robot sees right now (blue on the map)
     path: list = field(default_factory=list)      # [(x, y)] the way go_to is driving (green on the map)
     map: Optional[Any] = None                     # the map picture, like on the web page (uint8 HxWx3)
     human: List[Dict[str, Any]] = field(default_factory=list)  # NEW messages from the human this tick: [{"t", "text"}] (keep them yourself)
@@ -97,3 +107,98 @@ class BaseAgent:
 
     def close(self) -> None:
         """Called at shutdown: persist memory, release models, etc."""
+
+
+class StepAgent(BaseAgent):
+    """The easy way: write only step(robot) -> Action, usually "ask the AI, then return self.do(calls, usage)".
+
+    step() runs when there is something to decide: the human gave a goal, the robot stands still, all commands are
+    done and there is a fresh photo. This class does the rest: listens to the chat (a message starting with "stop"
+    stops), keeps self.goal and self.history, runs the commands one after another, stops on a bump, takes photos.
+    The commands are TOOLS (above).
+    """
+
+    def __init__(self, config: Optional[dict] = None):
+        super().__init__(config)
+        self.goal = None            # what the human wants; None = not read yet, "" = nothing to do
+        self.history = ""           # what the human said and what you did, newest last
+        self._queue = []            # commands still to run
+        self._sent, self._bumped, self._sizes = None, False, {}
+
+    def step(self, robot: Observation) -> Action:  # pragma: no cover - abstract
+        raise NotImplementedError
+
+    def do(self, calls: list, usage: Optional[dict] = None) -> Action:
+        """The AI's tool calls [(name, args), ...]: they run in this order, each after the one before."""
+        self._queue, self._sent = list(calls), None
+        return Action(usage=usage)
+
+    def _remember(self, line: str) -> None:
+        self.history = (self.history + "\n" + line)[-600:]
+
+    def _give_up(self, why: str) -> None:
+        """A command failed: forget the rest and let step() decide again."""
+        self._queue = []
+        self._remember(why)
+
+    def act(self, robot: Observation) -> Action:
+        bumped, self._bumped = robot.collided and not self._bumped, robot.collided
+        if self.goal is None:
+            self.goal = robot.task
+            if self.goal:
+                self._remember(f"human: {self.goal}")
+        if robot.human:
+            text = robot.human[-1]["text"]
+            self._remember(f"human: {text}")
+            self.goal, self._queue = "" if text.lower().startswith("stop") else text, []
+            return Action(cancel=True)
+        if not self.goal:
+            return Action()
+        if robot.pixels:                                        # the answer to photo_click: drive there
+            if "xy" in robot.pixels[0]:
+                self._sent = robot.time
+                return Action(go_to=robot.pixels[0]["xy"])
+            self._give_up("that point of the photo is not a place to drive to")
+        moving = robot.motion.get("state") in ("driving", "turning", "moving")
+        if moving and bumped:
+            self._give_up("you bumped into something and stopped")
+            return Action(cancel=True)
+        if moving and robot.path and math.dist(robot.pose[:2], robot.path[-1]) < 0.3:
+            return Action(cancel=True)                          # close enough
+        if moving or (self._sent is not None and robot.time - self._sent < 0.5):   # let the command start
+            return Action()
+        if self._sent is not None and robot.nav.get("state") == "blocked":
+            self._sent = None
+            self._give_up("the way is blocked")
+        if self._queue:
+            self._sent = robot.time
+            return self._command(robot, *self._queue.pop(0))
+        if self._sent is not None:                              # tell the AI, so it does not do it twice
+            self._sent = None
+            self._remember("(carried out)")
+        if robot.rgb is None:
+            return Action(look=robot.look.get("ready_in_s") == 0)
+        self._sizes = {"photo_click": robot.rgb.shape, "map_click": getattr(robot.map, "shape", None)}
+        return self.step(robot)
+
+    def _command(self, robot: Observation, name: str, args: dict) -> Action:
+        self._remember(f"you: {name} {args}")     # only what was really started
+        try:
+            if name == "done":
+                self.goal, self._queue = "", []
+                return Action(finish=str(args.get("text") or "done"))
+            if name == "turn":
+                return Action(turn=float(args["degrees"]))
+            if name == "move":
+                meters = float(args["meters"])
+                if meters > 0 and meters > robot.front_m - 0.1:  # never trust the AI blindly
+                    self._give_up(f"move FAILED, not driven: only {robot.front_m:.1f} m free ahead; the commands before it are done")
+                    return Action()
+                return Action(move=meters)
+            if name in ("photo_click", "map_click"):             # u, v from 0 to 1000 -> pixels
+                height, width = self._sizes[name][:2]
+                spot = [min(float(args["u"]), 999) * width / 1000, min(float(args["v"]), 999) * height / 1000]
+                return Action(pixel_to_map=[spot]) if name == "photo_click" else Action(map_click=spot)
+        except (KeyError, TypeError, ValueError):                # strange arguments: skip this one
+            pass
+        return Action()

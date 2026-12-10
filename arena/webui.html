@@ -35,9 +35,9 @@ const SP=location.protocol+'//'+location.hostname+':'+(+(location.port||80)+1);
  pick($('scene'),'hssd_house_long');
  const r=await (await fetch('/api/state?since=0')).json();       // default demo: start it unless something is already running
  if(!r.running&&!r.ever)$('start').click()})();
-let tasks=[];
+let tasks=[],manual=false;   // manual: a test that you are doing yourself
 const pick=(el,part)=>{for(const o of el.options)if(o.value.includes(part))el.value=o.value};
-function test(n){if(!$('agent').value){pick($('agent'),'template');mode()}   // a test needs an agent: the template
+function test(n){   // with no agent you do it yourself: drive, then Enter in the chat box
  $('chat').value='';return post('/api/test',{task:n,agent:$('agent').value})}
 function start(){const t=tasks[$('task').value];   // with a task picked: run and judge it
  $('task').title=t?'passes when: '+t.rule:'Test task: pick one and the robot does it';
@@ -49,7 +49,7 @@ $('restart').onclick=$('start').onclick;                  // everything fresh: s
 $('agent').onchange=()=>{post('/api/agent',{agent:$('agent').value});$('agent').blur();mode()};   // swaps the agent, the robot stays where it is
 $('llm').onchange=()=>{post('/api/model',{model:$('llm').value});$('llm').blur()};   // the agent starts again with that model
 $('stop').onclick=()=>post('/api/stop');
-$('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=''}};
+$('chat').onkeydown=e=>{if(e.key==='Enter'&&(e.target.value.trim()||manual)){post('/api/chat',{text:e.target.value});e.target.value='';e.target.blur()}};
 function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}
 startStreams();
 let lastInfo=null,run=null,lastLine={},first='';
@@ -70,7 +70,9 @@ async function poll(){try{let r=await (await fetch('/api/state?since='+next)).js
   const d=document.createElement('div');d.className=/^you:/.test(txt)?'me':e.kind;d.textContent=txt;const c=document.createElement('span');c.className='n';d.appendChild(c);
   lastLine[side]={key,n:1,c};const stick=box.scrollTop+box.clientHeight>=box.scrollHeight-30;box.appendChild(d);while(box.children.length>600)box.children[0].remove();if(stick)box.scrollTop=1e9}
 next=r.next;
- $('chat').disabled=!!(r.test&&r.running);
+ manual=!!(r.test&&r.running&&!r.agent);
+ $('chat').disabled=!!(r.test&&r.running&&r.agent);$('chat').style.display=$('agent').value||manual?'':'none';
+ $('chat').placeholder=manual?'Do it, type any answer, press Enter':'Write to the robot, Enter to send';
  $('st').title=$('st').textContent=(r.test?r.test+' · ':'')+(r.running?(st?`t=${st.time.toFixed(0)}s · ${st.motion.state} · bumps ${st.bumps||0}`:'starting...'):'stopped');
 }catch(e){}setTimeout(poll,100)}poll();
 // map

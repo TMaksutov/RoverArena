@@ -79,7 +79,7 @@ def oracle_agent(task):
 class Run:
     """One task: a fresh simulator and a fresh agent."""
 
-    def __init__(self, task, agent_path, folder, show=False):
+    def __init__(self, task, agent_path, folder, show=False, manual=False):
         import mujoco
         from std_msgs.msg import String
         from arena.agent_node import decide, observation
@@ -97,9 +97,11 @@ class Run:
         send = self.sim.pub_state.publish
         self.sim.pub_state.publish = lambda m: (setattr(self, "state", json.loads(m.data)), show and send(m))
         self.sim.publish_photo = lambda rgb: setattr(self, "photo", rgb)
-        self.agent = load_agent(agent_path, {}) if agent_path else oracle_agent(task)
+        self.manual = manual                    # a human drives (web page): no agent, the answer comes as "finish"
+        self.agent = None if manual else load_agent(agent_path, {}) if agent_path else oracle_agent(task)
         self.view = open_map(self.sim.map_dir)
-        self.agent.reset(self.sim.info)
+        if self.agent:
+            self.agent.reset(self.sim.info)
         self.m, self.d = self.sim.model, self.sim.data
 
     def objects(self):
@@ -118,10 +120,11 @@ class Run:
         sim = self.sim
         self.photo = None
         sim.control_tick()
-        s = self.state
-        d = self.decide(self.agent, self.view, self.observation(s, self.photo if s.get("photo_t") is not None else None))
-        d["step"] = s["step"]
-        sim.on_action(self.String(data=json.dumps(d, default=str)))
+        if self.agent:
+            s = self.state
+            d = self.decide(self.agent, self.view, self.observation(s, self.photo if s.get("photo_t") is not None else None))
+            d["step"] = s["step"]
+            sim.on_action(self.String(data=json.dumps(d, default=str)))
         if not self.show:
             return sim.physics(sim.substeps)
         for _ in range(3):                             # three pictures per tick for the web page, at real speed
@@ -231,7 +234,7 @@ class Tee:
             f.flush()
 
 
-def run_task(task, agent_path, out, show=False):
+def run_task(task, agent_path, out, show=False, manual=False):
     folder = os.path.join(out, f"task_{task['id']:03d}")
     os.makedirs(folder, exist_ok=True)
     t0 = time.time()
@@ -240,15 +243,15 @@ def run_task(task, agent_path, out, show=False):
     with open(os.path.join(folder, "log.txt"), "w", encoding="utf-8") as log:
         out_to = Tee(log, sys.stdout) if show else log
         with contextlib.redirect_stdout(out_to), contextlib.redirect_stderr(out_to):
-            why, calls = run_in(task, agent_path, folder, log, show)
+            why, calls = run_in(task, agent_path, folder, log, show, manual)
     return {"id": task["id"], "kind": task["kind"], "msg": task["steps"][0]["msg"], "passed": not why, "why": why,
             "calls": calls, "seconds": round(time.time() - t0, 1)}
 
 
-def run_in(task, agent_path, folder, log, show):
+def run_in(task, agent_path, folder, log, show, manual):
     why, calls, run = [], 0, None
     try:
-        run = Run(task, agent_path, folder, show)
+        run = Run(task, agent_path, folder, show, manual)
         run.tick()                                 # the agent starts, nothing to do yet
         home = run.sim.pose()
         for i, spec in enumerate(task["steps"]):
@@ -300,17 +303,18 @@ def main():
     ap.add_argument("--kind", help="only this kind of task (chat, see, drive, go, find, ...)")
     ap.add_argument("--out", help="folder for logs and results.json")
     ap.add_argument("--show", action="store_true", help="show the run on the web page (it starts this itself)")
+    ap.add_argument("--manual", action="store_true", help="with --show: a human does the tasks on the web page")
     ap.add_argument("--list", metavar="FILE", help="write the tasks as markdown and stop")
     a = ap.parse_args()
     if a.list:
         return describe(a.list)
-    if bool(a.agent) == a.oracle:
-        ap.error("give --agent FILE or --oracle")
+    if bool(a.agent) + a.oracle + a.manual != 1 or (a.manual and not a.show):
+        ap.error("give --agent FILE, --oracle, or --manual --show")
     if not os.path.isdir(SCENE):
         sys.exit(f"no scene at {SCENE}: build it first (setup.bat)")
     tasks = [t for t in TASKS if (not a.only or t["id"] in numbers(a.only)) and (not a.kind or t["kind"] == a.kind)]
     agent = a.agent and os.path.abspath(a.agent)
-    name = "oracle" if a.oracle else os.path.splitext(os.path.basename(agent))[0]
+    name = "oracle" if a.oracle else "manual" if a.manual else os.path.splitext(os.path.basename(agent))[0]
     out = os.path.abspath(a.out or os.path.join(ROOT, "output", "validate_" + name))
     os.makedirs(out, exist_ok=True)
 
@@ -328,7 +332,7 @@ def main():
     results = []
     try:
         for t in tasks:
-            r = run_task(t, agent, out, a.show)
+            r = run_task(t, agent, out, a.show, a.manual)
             results.append(r)
             print(f"{'PASS' if r['passed'] else 'FAIL'} {r['id']:3d} [{r['kind']}] {r['msg']}"
                   + ("" if r["passed"] else "  -- " + "; ".join(r["why"])), flush=True)

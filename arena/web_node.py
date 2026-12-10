@@ -77,6 +77,7 @@ class Web(Node):
         self.choice = (loaded() or "Q8_0") if is_local() else "openrouter"
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
+        self.pub_action = self.create_publisher(String, "/arena/action", 10)    # a human's answer in a test
         self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
         self.pub_vel = self.create_publisher(Twist, "/cmd_vel", 10)
         self.pub_view = self.create_publisher(String, "/arena/view_cmd", 10)
@@ -138,14 +139,15 @@ class Web(Node):
 
     def test(self, req):
         """Run test task number req["task"] (0 = all of them) with tools/validate.py, shown on this page."""
-        agent = req.get("agent") if req.get("agent") in agents() else "agents/template.py"
+        agent = req.get("agent") if req.get("agent") in agents() else ""     # "": the human does it
         only = int(req.get("task") or 0)
         self.clear()
         self.testing, self.score, self.agent, self.now = True, [0, 0], agent, ""
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", VALIDATE_DOMAIN_ID=os.environ.get("ROS_DOMAIN_ID", "0"))
-        out = "output/web_" + os.path.splitext(os.path.basename(agent))[0]       # not the folder of a full score
-        cmd = [sys.executable, "tools/validate.py", "--agent", agent, "--show", "--out", out]
-        self.add("sys", f"--- test {only or 'of all tasks'}, agent: {os.path.basename(agent)}")
+        who = os.path.splitext(os.path.basename(agent))[0] or "manual"
+        cmd = [sys.executable, "tools/validate.py", "--show", "--out", "output/web_" + who]     # not a full score's folder
+        cmd += ["--agent", agent] if agent else ["--manual"]
+        self.add("sys", f"--- test {only or 'of all tasks'}, agent: {os.path.basename(agent) or 'none (manual control)'}")
         self.procs = [self._spawn(cmd + (["--only", str(only)] if only else []), env, "test")]
 
     def set_agent(self, agent):
@@ -332,8 +334,10 @@ def make_handler(node: Web):
                     node.set_model(req.get("model") or "")
                 elif self.path == "/api/stop":
                     node.stop()
-                elif node.testing and self.path in ("/api/chat", "/api/goto", "/api/halt", "/api/drive"):
-                    pass                    # a test is running: hands off
+                elif node.testing and node.agent and self.path in ("/api/chat", "/api/goto", "/api/halt", "/api/drive"):
+                    pass                    # an agent is being tested: hands off
+                elif node.testing and self.path == "/api/chat":      # your answer: it ends this message of the task
+                    node.pub_action.publish(String(data=json.dumps({"finish": (req.get("text") or "").strip()[:1000] or "done"})))
                 elif node.agent and self.path in ("/api/goto", "/api/halt", "/api/drive"):
                     pass                    # with an agent the human only talks
                 elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human:'

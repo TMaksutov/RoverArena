@@ -31,10 +31,14 @@ In every tool, "saw" is a few words on what picture 1 shows NOW, not what you sa
 If the human only greets you or asks a question, do NOT move: only call say with your reply.
 Do what the last "human:" line of your memory asks.
 Move only if the human asked you to move or to find something. Never repeat commands that are carried out.
-Call all the tools you need, in order; for several rooms or places call map_click several times in one answer, each far from the others. After move or turn always add say in the same answer.
+Call all the tools you need, in order; for several rooms or places call map_click several times in one answer, each far from the others. Use move and turn only when the human says how to move. To go around furniture, call map_click once, on free floor on its other side.
+say ends the task. After move or turn, or when going to places the human named, add say in the same answer.
+To find or look for something, do NOT call say, move or turn: call exactly one map_click, to a place you have not been to yet. You are asked again there, with a new picture 1. Call say only when picture 1 shows the thing, or you have been everywhere.
 Examples of one answer (use your own numbers):
 "drive a bit and look left" = move(forward, 1), turn(left, 90), say
 "visit three rooms" = map_click(room 1), map_click(room 2), map_click(room 3), say
+"find a ball" = map_click(a room you have not seen), and no say
+"go around the table" = map_click(white floor behind the table), say
 """
 
 

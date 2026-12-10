@@ -43,7 +43,7 @@ Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus p
 | `arena/agent_node.py`, `arena/agent_api.py` | run `agents/<name>/agent.py` (`act(obs) -> Action`) as a ROS node |
 | `arena/web_node.py`, `arena/webui.html` | web UI (API on :8080, video streams on :8081) |
 | `arena/navmap.py`, `arena/mapdata.py` | A* `go_to`, map files (ROS map_server format) |
-| `tools/world_to_mjcf.py`, `tools/convert_all.py` | scene sources → MJCF packages in `build/scenes/` |
+| `tools/world_to_mjcf.py`, `tools/convert_all.py` | scene sources → MJCF packages in `build/scenes/`; (0, 0) is the bottom-left corner of each map (`tools/rezero.py`) |
 | `tools/get_objects.py` | download the household objects |
 | `tools/check_env.py` | quick check: a ROS node starts and MuJoCo renders offscreen |
 | `arena/world.py`, `arena/scenes/` | office/scan builders, used only by the converter |

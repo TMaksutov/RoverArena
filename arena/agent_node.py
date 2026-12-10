@@ -1,7 +1,7 @@
 """
 Run an arena agent (agents/<name>/agent.py, a BaseAgent with act(obs) -> Action) as a ROS 2 node.
 
-    python -m arena.agent_node agents/simple_vlm/agent.py [--config '{"key": "value"}']
+    python -m arena.agent_node agents/my_agent/agent.py [--config '{"key": "value"}']
 
 The node subscribes to /arena/info, /arena/state, /camera/image_raw, /camera/depth and publishes
 /arena/action (JSON of arena.agent_api.Action). act() runs in its own thread: while the agent thinks, newer states
@@ -142,7 +142,7 @@ class AgentNode(Node):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("agent", help="agent file, e.g. agents/simple_vlm/agent.py")
+    ap.add_argument("agent", help="agent file, e.g. agents/my_agent/agent.py")
     ap.add_argument("--config", default="{}", help="JSON config for the agent")
     a = ap.parse_args()
     path = a.agent if os.path.isabs(a.agent) else os.path.join(ROOT, a.agent)

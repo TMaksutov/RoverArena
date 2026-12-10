@@ -36,12 +36,11 @@ exists. See the field comments in `arena/agent_api.py`:
 The sim checks every action. A malformed field is skipped and logged as an `error` tool line, so it never
 crashes the run.
 
-Examples:
-- `agents/map_explorer`: no LLM; drives to unexplored map cells.
-- `agents/llm_agent_template`: an LLM/VLM over an OpenAI-compatible API (OpenRouter), with a photo before each call.
-- `agents/simple_vlm`: a chat-driven VLM robot for the sandbox.
+Template: `agents/my_agent/agent.py`, the only agent. It uses every command, sensor and start-up value at least
+once (the list is at the top of the file), keeps a memory, calls an AI (OpenRouter) and reads photos. Copy the
+folder to make your own. If you add a field to `arena/agent_api.py`, use it in the template too.
 
-LLM agents read the key from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.
+The key is read from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.
 
 ## Option B: any ROS 2 node
 

@@ -42,7 +42,6 @@ class Observation:
     depth: Optional[np.ndarray]    # depth of the same frame HxW float32 (metres); None like rgb
     collided: bool                 # bump sensor: touching something other than the floor
     task: str = ""                 # current natural-language task ("find the red chair", ...)
-    extra: Dict[str, Any] = field(default_factory=dict)  # optional, scenario specific
     pose: Optional[Tuple[float, float, float]] = None    # x, y (m), yaw (rad) in the map frame
     nav: Dict[str, Any] = field(default_factory=dict)    # go_to / turn status: state, target, remaining_m, text
     front_m: Optional[float] = None    # free distance straight ahead from the front bumper, m (5 = nothing within 5 m)

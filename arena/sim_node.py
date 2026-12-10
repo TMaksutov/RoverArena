@@ -212,7 +212,6 @@ class SimNode(Node):
             self.manual_until = 0.0
             self.nav.go((x, y), self.pose())
             self.tool("go_to", f"[{x:.2f}, {y:.2f}]", "map click")
-            self.human_inbox.append(f"Drive to the map point [{x:.2f}, {y:.2f}] I clicked.")
         elif "halt" in j:
             self.manual_until = 0.0
             self.nav.stop()
@@ -792,7 +791,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", default="build/scenes/office", help="scene package made by tools/world_to_mjcf.py")
     ap.add_argument("--spawn")
-    ap.add_argument("--task", default="Sandbox: no fixed task. Wait for the human's instructions in obs.human and carry them out.")
+    ap.add_argument("--task", default="")    # empty: the agent waits for the human's chat message
     ap.add_argument("--duration", type=float, default=3600.0, help="simulated seconds")
     ap.add_argument("--out", help="run folder (default output/sandbox_<time>)")
     ap.add_argument("--look-cooldown", type=float, default=5.0)

@@ -11,7 +11,7 @@ Branch `ros2-mujoco`, local only.
 1. `setup.bat` (once): creates the ROS 2 + MuJoCo env in `C:\r4` and downloads the household objects
    (Poly Haven, CC0, about 45 MB). Put your OpenRouter key in `.env` if you want to use the LLM agents.
 2. `start.bat`: converts the scenes on the first run (`tools/convert_all.py`, 1–2 min), then opens
-   http://localhost:8080 and starts the default demo (long house + `map_explorer`).
+   http://localhost:8080 and starts the default demo (long house + `my_agent`).
 
 In the UI:
 - **Map**: click to go, right click to stop.
@@ -30,7 +30,7 @@ $env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\co
 Headless runs (for batches and the future benchmark server):
 
 ```powershell
-$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/map_explorer/agent.py --duration 120 --out output/run1
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/my_agent/agent.py --duration 120 --out output/run1
 ```
 
 Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus per-tick logs.

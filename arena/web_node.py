@@ -42,6 +42,8 @@ def models() -> dict:
     for f in files:
         quant = os.path.basename(f)[len("Qwen3.5-4B-"):-5]
         local[quant] = f"{LOCAL_MODEL} {quant}, {os.path.getsize(f) / 1e9:.1f} GB"
+    if is_local() and local:                     # OpenRouter is offered only to those who do not run the model here
+        return local
     return {**local, "openrouter": "OpenRouter " + MODEL.split("/")[-1]}
 
 

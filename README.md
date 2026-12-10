@@ -24,8 +24,7 @@ By default the agents use OpenRouter. To run the model on your own GPU instead, 
 - `Qwen3.5-4B\`: `Qwen3.5-4B-Q8_0.gguf` and `mmproj-Qwen3.5-4B-Q8_0.gguf` from
   [ggml-org/Qwen3.5-4B-GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF) (no account needed).
 
-The menu to the right of the agent menu switches between the local model and OpenRouter while the
-arena runs (loading the local model takes about half a minute; the agent starts again).
+The menu to the right of the agent menu shows the model in use. With `LLM=local` it offers only the local model.
 
 In the UI:
 - **Map**: click to go, right click to stop.

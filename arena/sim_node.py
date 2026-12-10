@@ -445,7 +445,7 @@ class SimNode(Node):
         n2 = math.sin(31 * t + 0.5) + 0.7 * math.sin(17 * t + 2.0)
         n3 = math.sin(27 * t + 1.5) + 0.5 * math.sin(53 * t)
         q = self.data.qpos
-        self.shake_q = [0.0006 * s * n1, 0.004 * s * n2, 0.005 * s * n3]
+        self.shake_q = [0.00048 * s * n1, 0.0032 * s * n2, 0.004 * s * n3]
         q[3:6] = self.shake_q
 
     def latch_bump(self, pose) -> str:

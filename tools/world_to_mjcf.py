@@ -175,7 +175,7 @@ def file_geoms(pkg, path, scale, pos, quat, common, drop=(), orn=(0, 0, 0, 1), o
 
 ROVER_COLOR = [0.95, 0.6, 0.1, 1]
 CAM_PITCH = 5.0       # degrees up
-CAM_FOVY = 75.0
+CAM_FOVY = 60.0
 
 
 def rover_xml(pkg):

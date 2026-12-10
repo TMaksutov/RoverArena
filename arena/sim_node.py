@@ -57,8 +57,7 @@ FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
 ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0      # speeding up, m/s^2 and rad/s^2
 BRAKE_LINEAR, BRAKE_ANGULAR = 5.0, 60.0   # slowing down: stops within ~5 cm / ~2 deg after the key is let go
-CAM_W, CAM_H, CAM_FOV = 640, 480, 75.0     # 4:3; 75 deg high = about 91 deg wide
-CAM_SEEN_H = CAM_W * 9 // 16               # rows with a picture (16:9); the ones below are sent black (zeros)
+CAM_W, CAM_H, CAM_FOV = 640, 360, 60.0     # 16:9, 60 deg high = about 91 deg wide
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
 
@@ -475,7 +474,6 @@ class SimNode(Node):
         r.update_scene(self.data, camera="front", scene_option=opt)
         r.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = 0      # clean images for the agent: no shadow-map speckle
         rgb = r.render().copy()
-        rgb[CAM_SEEN_H:] = 0
         if not depth:
             return rgb
         r.enable_depth_rendering()
@@ -484,7 +482,6 @@ class SimNode(Node):
         depth = r.render().copy()
         r.disable_depth_rendering()
         depth[depth >= self.cam_far * 0.995] = self.cam_far
-        depth[CAM_SEEN_H:] = self.cam_far                      # no picture there: nothing to click on either
         eye = self.data.cam_xpos[self.cam_id].copy()
         R = self.data.cam_xmat[self.cam_id].reshape(3, 3).copy()
         return rgb, depth.astype(np.float32), eye, R

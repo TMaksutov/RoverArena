@@ -14,6 +14,8 @@ from arena.llm import think
 # Every command also has saw: the AI says what is in the photo; it is shown to the human.
 # Several movements together: the AI simply calls several tools in ONE answer, for example
 #   move("right", 1), turn("left", 45), say("I am there")
+# Several places on the map, visited in this order:
+#   map_click(3, 7), map_click(14, 5), map_click(22, 3), say("I visited them")
 #
 # Want a better map? Everything arrives in this one file: robot.map (a ready picture), robot.pose, robot.lidar,
 # robot.unreachable and, in reset(), info["map_dir"] with the floor plan (map.png, map.yaml). Change robot.map

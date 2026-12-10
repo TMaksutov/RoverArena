@@ -22,6 +22,7 @@ from .mapdata import RawMap
 SQ2 = math.sqrt(2.0)
 CLEARANCE = 0.15    # the rover's collision box is 0.19 x 0.17 m: 0.13 m from its centre to a corner, + 2 cm
 SAFETY = 0.15       # extra distance from walls and door frames when planning, m
+NEAR = 2.0          # seen objects this close (m) are avoided even when others close the only way
 SEEN_FOR = 15.0     # a movable object the rover saw stays an obstacle this long (s) after it was last seen
 NEIGH = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
          (1, 1, SQ2), (1, -1, SQ2), (-1, 1, SQ2), (-1, -1, SQ2)]
@@ -153,8 +154,14 @@ class Planner:
 
     def path(self, start_xy, goal_cell) -> Optional[List[Tuple[float, float]]]:
         """Plan on the safe grid (away from walls); fall back to the tight one in narrow places, and if seen
-        objects close the only way, plan as if they were not there (the rover may then nudge one aside)."""
-        for grid in (self.safe, self.tight, self.tight0):
+        objects close the only way, forget the far ones (they may have moved when the rover gets there), and only
+        then the near ones too (the rover may then nudge one aside)."""
+        near = np.zeros_like(self.tight0)
+        for i, j in getattr(self, "_cells", ()):
+            if math.dist(self.xy(i, j), start_xy) < NEAR:
+                near[j, i] = True
+        near = self.tight0 | _dilate(near, self.n_tight)
+        for grid in (self.safe, self.tight, near, self.tight0):
             self.grid = grid
             s = self.nearest_free(self.cell(*start_xy), max_r=4 if grid is self.safe else 15)
             g = self.nearest_free(goal_cell, max_r=3 if grid is self.safe else 6)   # an object may sit on the goal

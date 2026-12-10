@@ -9,18 +9,18 @@ from arena.llm import think, tool
 
 TOOLS = [  # what the AI may do
     tool("move", "drive straight; meters, negative is back", meters="number"),
-    tool("turn_left", "turn left", degrees="number"),
-    tool("turn_right", "turn right", degrees="number"),
+    tool("turn", "rotate counter-clockwise by degrees (ROS convention): left is positive, right is negative, "
+                 "e.g. right 90 is -90", degrees="number"),
     tool("pixel_to_map", "you see the goal in picture 1: drive there; u, v from 0 to 1000", u="integer", v="integer"),
     tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", u="integer", v="integer"),
-    tool("say", "the human is only talking, like hi: answer them", text="string"),
+    tool("say", "talk to the human: answer, ask a question or report something; then wait for the reply", text="string"),
     tool("finish", "you did what the human told you"),
 ]
 
 
 class Agent(BaseAgent):
     goal = None                  # what the human wants
-    memory = ""                  # my last actions
+    memory = ""                  # what we said and what I did
 
     def reset(self, info):       # runs once, at the start
         self.info = info
@@ -33,8 +33,10 @@ class Agent(BaseAgent):
         # 1. LISTEN
         if self.goal is None:
             self.goal = robot.task
+            self.memory = f"\nhuman: {self.goal}"
         if robot.human:
             self.goal = robot.human[-1]["text"]
+            self.memory += f"\nhuman: {self.goal}"
             if self.goal.lower().startswith("stop"):
                 self.goal = ""
             return Action(cancel=True)
@@ -54,16 +56,25 @@ class Agent(BaseAgent):
 
         # 3. THINK
         middle = robot.depth[robot.depth.shape[0] // 2, robot.depth.shape[1] // 2]
-        question = f"""You drive a small robot. A human told you: "{self.goal}"
-Picture 1 is your camera. Picture 2 is your map: white = walls, red = you.
-Free space ahead {robot.front_m} m, middle of the photo {middle:.1f} m away. Time {robot.time:.0f} s.
-Pose {robot.pose}, last drive: {robot.nav["text"]}, things near: {len(robot.objects)}, places visited: {len(robot.visited)}, seen: {len(robot.seen)}.
-You already did: {self.memory[-120:] or "nothing"}
-If that already does what the human told you (one turn or move may be enough), call finish.
+        question = f"""You drive a small robot.
+Picture 1 is your camera.
+Picture 2 is your map: white = walls, red = you.
+
+SENSORS
+Pose {robot.pose}, time {robot.time:.0f} s.
+Free space ahead {robot.front_m} m, middle of the photo {middle:.1f} m away.
+Last drive: {robot.nav["text"]}.
+Things near: {len(robot.objects)}, places visited: {len(robot.visited)}, seen: {len(robot.seen)}.
+
+HISTORY, oldest first:{self.memory[-400:]}
+
+TASK
+A human told you: "{self.goal}"
+If your actions after the last human message already did what it asks (one turn or move may be enough), call finish.
 Call one tool."""
         name, args, usage = think(question, robot.rgb, robot.map, tools=TOOLS, thinking=False)
         print(f"step {robot.step}, AI calls {name} {args}")
-        self.memory += f"{name} {args} "
+        self.memory += f"\nyou: {name} {args}"
 
         # 4. ACT
         try:
@@ -72,8 +83,8 @@ Call one tool."""
                 if name == "finish":
                     return Action(finish=True, usage=usage)
                 return Action(report={"say": args["text"]}, usage=usage)
-            if name in ("turn_left", "turn_right"):                     # for the robot + is left
-                return Action(turn=abs(float(args["degrees"])) * (1 if name == "turn_left" else -1), usage=usage)
+            if name == "turn":
+                return Action(turn=float(args["degrees"]), usage=usage)
             if name == "move":
                 if float(args["meters"]) > 0 and robot.front_m < 0.8:   # never trust the AI blindly
                     return Action(turn=45, usage=usage)

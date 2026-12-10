@@ -84,7 +84,7 @@ The AI is asked with standard LLM tool calling:
 ```python
 from arena.llm import think, tool
 
-TOOLS = [tool("turn_left", "turn left", degrees="number"), tool("finish", "you are done")]
+TOOLS = [tool("turn", "turn; left is positive, right is negative", degrees="number"), tool("finish", "you are done")]
 name, args, usage = think("turn to the door", obs.rgb, tools=TOOLS, thinking=False)
 ```
 

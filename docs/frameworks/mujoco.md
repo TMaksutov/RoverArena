@@ -30,7 +30,8 @@ This page covers only what the arena uses, and the traps we hit.
   `frictionloss = μ·m·g` (μ = 0.4), standing in for floor friction because gravity is off, plus some `damping`.
   Objects are `hull` (a convex hull from trimesh, plus a hinge) or `ball` (a sphere with a `ball` joint; the sim
   turns it by hand so it looks rolled).
-- **Lights**: one head light, plus `lamp*` spot lights from the scan's ceiling lamps.
+- **Lights**: an ambient head light and four fixed directional lights without shadows, the same in every room.
+  The ceiling lamps are only glowing discs.
 
 ## Runtime calls we use
 
@@ -50,10 +51,9 @@ This page covers only what the arena uses, and the traps we hit.
 1. **Rays skip invisible geoms.** `mj_ray` and `mj_multiRay` ignore geoms whose `rgba` alpha is 0, and geoms
    outside `geomgroup`. Collision geoms therefore need alpha > 0 (we use 0.3). They still don't show, because
    group 3 is not rendered.
-2. **OpenGL draws at most 8 lights**, even though the model may have up to `mjMAXLIGHT` = 100. Before each
-   render the sim switches on only the 7 ceiling lamps nearest the rover, by writing `m.light_active` (plus
-   `m.light_castshadow` for one lamp in the 3D view).
-3. **Directional-light shadows did not render** in our offscreen setup. Use spot lights for shadows.
+2. **OpenGL draws at most 8 lights**, even though the model may have up to `mjMAXLIGHT` = 100. So the lamps do
+   not light the rooms: lights per lamp would have to be switched while driving.
+3. **Directional-light shadows did not render** in our offscreen setup. Use spot lights if you need shadows.
 4. **Contacts push every dof in the kinematic tree.** With the shake joints in the rover body itself, wall
    contacts drove them and the rover sank 7 cm into furniture. Keep look-only joints in a child body, and also
    overwrite their `qpos`/`qvel` after each step.

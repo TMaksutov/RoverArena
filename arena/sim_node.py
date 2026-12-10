@@ -404,7 +404,7 @@ class SimNode(Node):
             d.qpos[qa:qa + 4] = q
 
     def scan_objects(self, pose):
-        """Lidar-like: 360 rays at 6 cm height; points that hit a movable object (not on the scanned plan) are shown
+        """Lidar-like: 240 rays at 6 cm height; points that hit a movable object (not on the scanned plan) are shown
         as blue points on the web map and on the AI's map, only while the lidar sees them."""
         if not self.movable.any():
             return []

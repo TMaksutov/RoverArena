@@ -18,8 +18,8 @@ assets/scans/my_room/ and point a scene config at it, e.g.:
         "collision_floor_cut": 0.06                      # scan surfaces below this height are floor:
     }                                                    #  robots drive over them (bumpy scanned floors)
 
-The cameras draw the file itself in three.js; Python reads its triangles for bumps and the map
-(arena/scenes/meshfile.py). Ready-made examples: assets/scans/*/map.json (see assets/scans/README.md).
+The converter (tools/world_to_mjcf.py) draws the file's meshes and reads its triangles for bumps
+and the map (arena/scenes/meshfile.py). Ready-made examples: assets/scans/*/map.json (see assets/scans/README.md).
 """
 from __future__ import annotations
 

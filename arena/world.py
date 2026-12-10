@@ -1,26 +1,20 @@
 """
-The arena's world: one tree of objects that both Python and the browser use.
+The arena's world as the scene builders describe it, before it becomes a MuJoCo scene.
 
 Every scene (the procedural office, a scanned apartment) builds itself into a ``World``: bodies
-with a pose and a list of shapes. The same shapes go to three.js as ``scene3d.json`` (the robot
-cameras and the web UI's 3D view draw them, arena/web/scene_loader.js), and Python turns their
-collision parts into grids for bumps, ``front_m``, the map and the judge's line of sight.
+with a pose, a list of shapes to draw and a list of colliders. tools/world_to_mjcf.py writes the
+shapes as MuJoCo geoms and turns the colliders into grids: collision boxes and the map.
 
-scene3d.json:
-  {"flat": bool, "robot": id, "dynamic": [ids], "cam": {...},
-   "bodies": [{"id", "pos", "orn", "shapes": [{"g": box|sphere|cyl|mesh|file, size fields,
-                                               "rgba", "tex", "pos", "orn"}]}]}
+Shapes: {"g": box|sphere|cyl|mesh|file, size fields, "rgba", "tex", "pos", "orn"}
   box "size" = full extents; cyl "r", "l" (axis z); mesh "v", "i", "uv", "n" (flat arrays);
   file "url" (.glb/.gltf/.obj) and "scale". Shape pos/orn are relative to the body; z up, metres,
-  quaternions [x, y, z, w]. Files and textures are URLs under /files/ (the project folder).
+  quaternions [x, y, z, w]. Files and textures are given as /files/<path in the project folder>.
 
-Colliders (Python only): {"g": box|cyl|sphere|tris, "pos", "orn", size fields}; "tris" carries
-vertices "V" (n x 3) and faces "F" (m x 3) in the body frame. Robots are bodies with
-``dynamic=True``; they are not in the static grids, the engine checks them against each other.
+Colliders: {"g": box|cyl|sphere|tris, "pos", "orn", size fields}; "tris" carries vertices "V"
+(n x 3) and faces "F" (m x 3) in the body frame.
 """
 from __future__ import annotations
 
-import json
 import math
 import os
 from dataclasses import dataclass, field
@@ -65,13 +59,12 @@ class Body:
     id: int
     pos: List[float]
     orn: List[float]
-    shapes: List[dict] = field(default_factory=list)       # what the cameras see (scene3d)
+    shapes: List[dict] = field(default_factory=list)       # what the cameras see
     colliders: List[dict] = field(default_factory=list)    # what the robots bump into
-    dynamic: bool = False
 
 
 class Grid:
-    """2D grid over a height band: ``occ[j, i]`` True where something solid is, ``label`` = its body."""
+    """2D grid over a height band: ``occ[j, i]`` True where something solid is."""
 
     def __init__(self, bounds, res: float):
         x0, y0, x1, y1 = bounds
@@ -80,16 +73,14 @@ class Grid:
         self.w = max(1, int(math.ceil((x1 - x0) / res)))
         self.h = max(1, int(math.ceil((y1 - y0) / res)))
         self.occ = np.zeros((self.h, self.w), bool)
-        self.label = np.full((self.h, self.w), -1, np.int32)
 
-    def mark(self, xy: np.ndarray, body: int) -> None:
+    def mark(self, xy: np.ndarray) -> None:
         if not len(xy):
             return
         i = np.floor((xy[:, 0] - self.origin[0]) / self.res).astype(np.int64)
         j = np.floor((xy[:, 1] - self.origin[1]) / self.res).astype(np.int64)
         ok = (i >= 0) & (i < self.w) & (j >= 0) & (j < self.h)
         self.occ[j[ok], i[ok]] = True
-        self.label[j[ok], i[ok]] = body
 
     def centres(self, xmin, ymin, xmax, ymax):
         """Cell indices and centres of the cells whose centre lies in the box."""
@@ -103,93 +94,40 @@ class Grid:
         ii, jj = ii.ravel(), jj.ravel()
         return ii, jj, self.origin[0] + (ii + 0.5) * self.res, self.origin[1] + (jj + 0.5) * self.res
 
-    def lookup(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Body id at each point (-1 = free or outside)."""
-        i = np.floor((x - self.origin[0]) / self.res).astype(np.int64)
-        j = np.floor((y - self.origin[1]) / self.res).astype(np.int64)
-        ok = (i >= 0) & (i < self.w) & (j >= 0) & (j < self.h)
-        out = np.full(x.shape, -1, np.int32)
-        out[ok] = self.label[j[ok], i[ok]]
-        return out
-
-
 class World:
     def __init__(self):
         self.bodies: Dict[int, Body] = {}
         self.floor_cut = 0.0         # scans: solid parts below this height are the floor (drive over them)
-        self.flat = False            # flat lighting in the cameras (dark scans)
 
     # ------------------------------------------------------------ building
     def add(self, shapes: Sequence[dict] = (), colliders: Sequence[dict] = (), pos=(0, 0, 0),
-            orn=(0, 0, 0, 1), dynamic: bool = False) -> int:
+            orn=(0, 0, 0, 1)) -> int:
         bid = len(self.bodies)
         self.bodies[bid] = Body(bid, [float(v) for v in pos], [float(v) for v in orn], list(shapes),
-                                list(colliders), dynamic)
+                                list(colliders))
         return bid
-
-    def set_pose(self, bid: int, pos, orn) -> None:
-        b = self.bodies[bid]
-        b.pos, b.orn = [float(v) for v in pos], [float(v) for v in orn]
-
-    def pose(self, bid: int):
-        b = self.bodies[bid]
-        return b.pos, b.orn
-
-    # ------------------------------------------------------------ export
-    def export(self, path: str, robot: Optional[int] = None, cam: Optional[dict] = None) -> str:
-        bodies = []
-        for b in self.bodies.values():
-            if not b.shapes:
-                continue
-            bodies.append({"id": b.id, "pos": [round(v, 4) for v in b.pos], "orn": [round(v, 5) for v in b.orn],
-                           "shapes": [_rounded(s) for s in b.shapes]})
-        data = {"flat": self.flat, "robot": robot, "dynamic": [b.id for b in self.bodies.values() if b.dynamic],
-                "cam": cam, "bodies": bodies}
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, separators=(",", ":"))
-        os.replace(tmp, path)
-        return path
 
     # ------------------------------------------------------------ grids
     def grid(self, bounds, res: float, z_lo: float, z_hi: float) -> Grid:
-        """Static solids between heights z_lo and z_hi, seen from above. A cell is solid when a
+        """Solids between heights z_lo and z_hi, seen from above. A cell is solid when a
         primitive covers it (grown by half a cell, so thin walls are never missed) or a mesh
         triangle passes through it inside the band."""
         g = Grid(bounds, res)
         zs = np.linspace(z_lo, z_hi, max(2, int(math.ceil((z_hi - z_lo) / 0.04)) + 1))
         for b in self.bodies.values():
-            if b.dynamic:
-                continue
             br = quat_matrix(b.orn)
             bp = np.asarray(b.pos, float)
             for c in b.colliders:
                 rot = br @ quat_matrix(c.get("orn", (0, 0, 0, 1)))
                 pos = bp + br @ np.asarray(c.get("pos", (0, 0, 0)), float)
                 if c["g"] == "tris":
-                    _raster_tris(g, b.id, np.asarray(c["V"], float) @ br.T + bp, np.asarray(c["F"], np.int64),
-                                 z_lo, z_hi)
+                    _raster_tris(g, np.asarray(c["V"], float) @ br.T + bp, np.asarray(c["F"], np.int64), z_lo, z_hi)
                 else:
-                    _raster_prim(g, b.id, c, rot, pos, zs, res / 2)
+                    _raster_prim(g, c, rot, pos, zs, res / 2)
         return g
 
 
-def _rounded(s: dict) -> dict:
-    out = {}
-    for k, v in s.items():
-        if k in ("v", "n", "uv"):
-            out[k] = None if v is None else [round(float(x), 4) for x in v]
-        elif k in ("pos", "size", "scale"):
-            out[k] = [round(float(x), 4) for x in v]
-        elif k in ("orn", "rgba"):
-            out[k] = [round(float(x), 5) for x in v]
-        else:
-            out[k] = v
-    return out
-
-
-def _raster_prim(g: Grid, bid: int, c: dict, rot: np.ndarray, pos: np.ndarray, zs: np.ndarray,
-                 grow: float) -> None:
+def _raster_prim(g: Grid, c: dict, rot: np.ndarray, pos: np.ndarray, zs: np.ndarray, grow: float) -> None:
     if c["g"] == "box":
         half = np.asarray(c["size"], float) / 2
         corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]) * half
@@ -221,10 +159,9 @@ def _raster_prim(g: Grid, bid: int, c: dict, rot: np.ndarray, pos: np.ndarray, z
         inside = np.linalg.norm(loc, axis=1) <= float(c["r"]) + grow
     hit = inside.reshape(n, len(z)).any(axis=1)
     g.occ[jj[hit], ii[hit]] = True
-    g.label[jj[hit], ii[hit]] = bid
 
 
-def _raster_tris(g: Grid, bid: int, V: np.ndarray, F: np.ndarray, z_lo: float, z_hi: float) -> None:
+def _raster_tris(g: Grid, V: np.ndarray, F: np.ndarray, z_lo: float, z_hi: float) -> None:
     """Triangles of a scan: cut them with horizontal planes inside the band and mark the cuts;
     triangles too flat to meet a plane are sampled whole."""
     T = V[F]                                   # (m, 3, 3)
@@ -255,22 +192,22 @@ def _raster_tris(g: Grid, bid: int, V: np.ndarray, F: np.ndarray, z_lo: float, z
         order = np.argsort(~OK, axis=1, kind="stable")
         first = P[np.arange(len(P)), order[:, 0]]
         second = np.where(OK.sum(axis=1)[:, None] >= 2, P[np.arange(len(P)), order[:, 1]], first)
-        _raster_segments(g, bid, first, second, step)
+        _raster_segments(g, first, second, step)
     flat = (T[:, :, 2].max(axis=1) - T[:, :, 2].min(axis=1)) < dz      # may fall between two planes
     if flat.any():
-        _raster_flat(g, bid, T[flat], step)
+        _raster_flat(g, T[flat], step)
 
 
-def _raster_segments(g: Grid, bid: int, a: np.ndarray, b: np.ndarray, step: float) -> None:
+def _raster_segments(g: Grid, a: np.ndarray, b: np.ndarray, step: float) -> None:
     n = np.ceil(np.linalg.norm(b - a, axis=1) / step).astype(np.int64) + 1
     n = np.minimum(n, 4000)
     idx = np.repeat(np.arange(len(a)), n)
     k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
     t = (k / np.maximum(n[idx] - 1, 1))[:, None]
-    g.mark(a[idx] + (b[idx] - a[idx]) * t, bid)
+    g.mark(a[idx] + (b[idx] - a[idx]) * t)
 
 
-def _raster_flat(g: Grid, bid: int, T: np.ndarray, step: float) -> None:
+def _raster_flat(g: Grid, T: np.ndarray, step: float) -> None:
     e = np.maximum(np.linalg.norm(T[:, 1] - T[:, 0], axis=1), np.linalg.norm(T[:, 2] - T[:, 0], axis=1))
     n = np.minimum(np.ceil(e / step).astype(np.int64) + 1, 400)
     for m in np.unique(n):                     # barycentric lattice, one size per group
@@ -280,7 +217,7 @@ def _raster_flat(g: Grid, bid: int, T: np.ndarray, step: float) -> None:
         u, v = u[sel] / m, v[sel] / m
         pts = (S[:, None, 0, :2] + (S[:, None, 1, :2] - S[:, None, 0, :2]) * u[None, :, None]
                + (S[:, None, 2, :2] - S[:, None, 0, :2]) * v[None, :, None])
-        g.mark(pts.reshape(-1, 2), bid)
+        g.mark(pts.reshape(-1, 2))
 
 
 # ------------------------------------------------------------------ robot body
@@ -291,7 +228,6 @@ WHEEL_R = 0.04
 WHEEL_X = 0.057                                # wheel centre |x|: wheelbase 114 mm, tyres nearly touching
 WHEEL_Y, WHEEL_W = 0.0627, 0.0425              # wheel centre |y| and tyre width: 168 mm over the tyres
 BASE_Z = WHEEL_R + 0.002
-FOOTPRINT = (-0.097, 0.097, -0.084, 0.084)     # x min, x max, y min, y max in the robot frame (m)
 DARK = [0.12, 0.12, 0.14, 1]
 CAM_Z = 0.140                                  # webcam lens height over the axles (18 cm above the floor): on top of the lidar
 
@@ -400,7 +336,7 @@ def robot_shapes(color) -> List[dict]:
     for x in (WHEEL_X, -WHEEL_X):
         for y in (WHEEL_Y, -WHEEL_Y):
             side = 1 if y > 0 else -1
-            wh = [x, y, WHEEL_R]                 # spins in the 3D view (scene_loader.js)
+            wh = [x, y, WHEEL_R]                 # the shapes with "wheel" spin about this axle
             face = y + side * WHEEL_W / 2
             s.append({"g": "cyl", "r": 0.006, "l": WHEEL_Y - 0.04, "pos": [x, side * (WHEEL_Y + 0.04) / 2, 0],
                       "orn": axle, "rgba": black})

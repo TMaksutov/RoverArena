@@ -1,8 +1,7 @@
 # Ready-made scan scenes
 
-Scanned/baked/CAD indoor scenes that load through the normal `"type": "mesh"` scene
-(arena/scenes/mesh_scene.py). The procedural office (`"type": "office"`) is unchanged and
-stays the default.
+Scanned, baked or modelled homes. Each folder's `map.json` is a scene of `"type": "mesh"`
+(arena/scenes/mesh_scene.py); `maps/office_training.json` is the procedural office.
 
 | folder | what | license |
 |---|---|---|
@@ -22,20 +21,20 @@ Habitat", NeurIPS 2021. Replica: Straub et al., "The Replica Dataset", 2019.
 
 ## Run
 
-Pick the scene on the `start.bat` page, or from the command line:
+`start.bat` converts every folder here to a scene in `build/scenes/<folder>/` and lists them on the page. After a
+change, convert again:
 
-    .venv\python.exe run_arena.py --map assets/scans/replica_apartment_1/map.json
-    .venv\python.exe run_arena.py --map assets/scans/replicacad_baked_00/map.json --duration 15
-
-Each folder's `map.json` is a normal map file.
+```powershell
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\convert_all.py
+```
 
 Building new HSSD scenes needs `tools/hssd_import`, which is not in this repository.
 
 ## Add your own scan
 
 1. Put an `.obj` (+ `.mtl` + textures) or an uncompressed `.glb` in `assets/scans/<name>/`.
-   three.js draws the file as it is; the arena reads its triangles for collisions and the map
-   (no extra packages). Draco/meshopt GLB is not supported.
+   The converter draws the file as it is and reads its triangles for collisions and the map.
+   Draco/meshopt GLB is not supported.
 2. Copy one of the `map.json` files and set `visual`, `y_up` (false if the file is already Z-up),
    `position` (lift/lower so the scan floor sits at z≈0), `bounds` and `spawn_points` (x, y, yaw°).
 3. `"floor_visible": false` hides the arena's flat floor so cameras see the scan's own floor.
@@ -43,9 +42,10 @@ Building new HSSD scenes needs `tools/hssd_import`, which is not in this reposit
    do not stop the robot, otherwise a bumpy scanned floor counts as constant collisions. Raise it
    (the apartment uses 0.12) if robots still bump at rest; obstacles lower than the cut become
    drive-through.
+5. Convert (see above).
 
 ## Map
 
-Every run writes the occupancy map the brains get (`<run>/map/`, built by `arena/mapdata.py` from
-the same collision shapes). Scan scenes have no room or object labels (the ReplicaCAD stage is one
-mesh), so rooms/objects for the semantic map must be annotated by hand in map.json if needed.
+The converter writes the occupancy map the agents get (`build/scenes/<name>/map/`, built by
+`arena/mapdata.py` from the same collision shapes). Scans have no room or object labels: add room boxes by hand
+as `rooms` in `map.json` if you need them.

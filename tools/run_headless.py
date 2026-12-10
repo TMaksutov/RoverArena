@@ -6,7 +6,7 @@
 Starts arena.sim_node and arena.agent_node, waits until the robot finishes or the time is up, prints and
 returns <out>/summary.json (distance, collisions, LLM usage, reports).
 """
-import argparse, json, os, subprocess, sys, time
+import argparse, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()

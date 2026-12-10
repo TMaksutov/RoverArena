@@ -6,7 +6,7 @@ between 8 and 45 cm above the floor), plus the robot's pose
 in that map on every step (obs.pose = (x, y, yaw)). Turning it into an LLM-friendly form is
 up to the participant.
 
-Files (in info["map_dir"], also sent to remote brains in info["map"]):
+Files (in info["map_dir"]):
 
   map.pgm + map.yaml   occupancy grid in the ROS map_server format
                        pixel 0 = occupied, 254 = free, 205 = unknown (outside / unreachable);
@@ -20,19 +20,15 @@ The yaml "origin" is the world (x, y, yaw) of the lower-left pixel, as in ROS.
 """
 from __future__ import annotations
 
-import base64
-import io
 import json
-import math
 import os
 from collections import deque
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import Tuple
 
 import numpy as np
 
 OCC, FREE, UNKNOWN = 0, 254, 205
-ROBOT_RADIUS = 0.22
 
 
 @dataclass
@@ -68,23 +64,10 @@ class RawMap:
         m.known = occ | reach
         return m
 
-    def line_of_sight(self, a, b) -> bool:
-        """True if no solid map pixel lies between points a and b (x, y)."""
-        n = max(2, int(math.hypot(b[0] - a[0], b[1] - a[1]) / (self.res * 0.5)) + 1)
-        t = np.linspace(0.0, 1.0, n)
-        xs, ys = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
-        h, w = self.occ.shape
-        i = np.clip(((xs - self.origin[0]) / self.res).astype(int), 0, w - 1)
-        j = np.clip(((ys - self.origin[1]) / self.res).astype(int), 0, h - 1)
-        return not self.occ[j, i].any()
-
     def cell(self, x: float, y: float) -> Tuple[int, int]:
         h, w = self.occ.shape
         return (min(w - 1, max(0, int((x - self.origin[0]) / self.res))),
                 min(h - 1, max(0, int((y - self.origin[1]) / self.res))))
-
-    def xy(self, i: int, j: int) -> Tuple[float, float]:
-        return self.origin[0] + (i + 0.5) * self.res, self.origin[1] + (j + 0.5) * self.res
 
     def image(self) -> np.ndarray:
         """uint8 ROS map image, row 0 = north."""
@@ -127,14 +110,6 @@ class RawMap:
         np.savetxt(os.path.join(folder, "map_points.csv"), pts, fmt="%.3f", delimiter=",", header="x,y", comments="")
         return folder
 
-    def to_info(self) -> dict:
-        """Everything a remote brain needs to rebuild the files (sent once in reset.info)."""
-        from PIL import Image
-        buf = io.BytesIO()
-        Image.fromarray(self.image()).save(buf, format="PNG")
-        return {"yaml": self.yaml_dict(), "png_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
-                "points": self.points().tolist()}
-
 
 def _flood(occ, reach, s):
     h, w = occ.shape
@@ -146,26 +121,6 @@ def _flood(occ, reach, s):
             if 0 <= a < w and 0 <= b < h and not occ[b, a] and not reach[b, a]:
                 reach[b, a] = True
                 q.append((a, b))
-
-
-# ---------------------------------------------------------------- participant side
-def write_from_info(folder: str, info_map: dict) -> str:
-    """Remote client: rebuild map.pgm / map.png / map.yaml / map_points.* from reset.info."""
-    from PIL import Image
-    os.makedirs(folder, exist_ok=True)
-    img = np.asarray(Image.open(io.BytesIO(base64.b64decode(info_map["png_b64"]))).convert("L"))
-    h, w = img.shape
-    with open(os.path.join(folder, "map.pgm"), "wb") as f:
-        f.write(f"P5\n{w} {h}\n255\n".encode("ascii"))
-        f.write(img.astype(np.uint8).tobytes())
-    Image.fromarray(img).save(os.path.join(folder, "map.png"))
-    with open(os.path.join(folder, "map.yaml"), "w", encoding="utf-8") as f:
-        for k, v in info_map["yaml"].items():
-            f.write(f"{k}: {json.dumps(v)}\n")
-    pts = np.asarray(info_map.get("points", []), dtype=np.float32).reshape(-1, 2)
-    np.save(os.path.join(folder, "map_points.npy"), pts)
-    np.savetxt(os.path.join(folder, "map_points.csv"), pts, fmt="%.3f", delimiter=",", header="x,y", comments="")
-    return folder
 
 
 def load_map(folder: str):

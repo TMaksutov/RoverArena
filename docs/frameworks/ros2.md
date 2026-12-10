@@ -1,7 +1,7 @@
 # ROS 2 in RoverArena
 
 **ROS 2 Humble** runs natively on Windows through **RoboStack** (conda packages from the `robostack-humble`
-channel), installed by `setup.bat` into `C:\r4` with the bundled `tools\micromamba.exe` (`MAMBA_ROOT_PREFIX=C:\n`).
+channel), installed by `setup.bat` into `C:\r4` with `tools\micromamba.exe`, which it downloads (`MAMBA_ROOT_PREFIX=C:\n`).
 The paths are short on purpose: Windows path-length limits break deep conda trees.
 
 - RoboStack: https://robostack.github.io/GettingStarted.html
@@ -14,8 +14,8 @@ Python module started with `python -m`:
 
 | Process | Module | Started by |
 |---|---|---|
-| simulator | `arena.sim_node` | web UI Start button, or `tools/run_headless.py` |
-| agent (brain) | `arena.agent_node agents/<x>.py` | same |
+| simulator | `arena.sim_node` | the web UI (picking a map), or `tools/run_headless.py` |
+| agent (brain) | `arena.agent_node agents/<x>.py` | the web UI (agent menu), or `tools/run_headless.py` |
 | web UI | `arena.web_node` | `start.bat` |
 
 ## Running commands in the env
@@ -54,4 +54,4 @@ JSON over `std_msgs/String` keeps the interface easy to extend without building 
   for them.
 - **Isolate tests** from a running UI with `ROS_DOMAIN_ID=77` (any number not used by the live app).
 - **Stray processes**: a leftover `sim_node` or `agent_node` from an earlier run would keep publishing on the
-  same topics. `web_node.start()` kills them by command line (`wmic … terminate`) before starting new ones.
+  same topics. `web_node.clear()` kills them by command line (`wmic … terminate`) before starting new ones.

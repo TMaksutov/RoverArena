@@ -1,12 +1,12 @@
 .venv/
 .mamba/
-tools/
+tools/micromamba.exe
+tools/hssd_import/
 output/
 assets/textures/generated/
 __pycache__/
 *.pyc
 .env
-remote_agent_data/
 archive/
 *.log
 build/

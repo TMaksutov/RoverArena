@@ -147,9 +147,3 @@ def whiteboard(name: str, lines, size_px=(800, 450)) -> str:
     for i, line in enumerate(lines):
         d.text((40, 30 + i * h * 0.22), line, font=f, fill=colors[i % len(colors)])
     return _save(img, name)
-
-
-def solid_noise(name: str, rgb, amp: float = 14, blur: float = 1.0, size=(256, 256)) -> str:
-    img = np.ones((size[1], size[0], 3), np.float32) * np.array(rgb, np.float32)
-    img += _noise(size[0], size[1], amp, blur, hash(name) % 1000)[..., None]
-    return _save(Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)), name)

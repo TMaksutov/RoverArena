@@ -4,7 +4,7 @@
  browser (webui.html)                web_node (HTTP :8080 API, :8081 MJPEG)            sim_node (MuJoCo)
   map canvas, chat, keys  ── POST ──▶  /arena/chat /arena/ui /cmd_vel /arena/view_cmd ──▶  physics 250 Hz
   poll /api/state 10 Hz   ◀── JSON ──  /arena/state /arena/info                      ◀──  control tick 10 Hz
-  <img> MJPEG x2          ◀── JPEG ──  /arena/live/view /arena/live/camera           ◀──  live pictures 30 Hz
+  canvas MJPEG x2         ◀── JPEG ──  /arena/live/view /arena/live/camera           ◀──  live pictures 30 Hz
                                                                                          ▲          │
                                        agent_node (agents/<x>.py)         /arena/action  │          │ /arena/state
                                        act(obs) in a worker thread  ─────────────────────┘ ◀────────┘ /camera/*
@@ -23,7 +23,7 @@ Each 0.1 s control tick:
 3. Three slices of physics (25 × 4 ms steps in all). After each slice the live pictures are rendered, but only
    if the sim is not behind the wall clock. Physics is never skipped, pictures are.
 
-Real time: the loop sleeps when ahead. `--fast` drops the wall clock for tests.
+Real time: the loop sleeps when ahead. `--fast` drops the wall clock and makes the simulation wait while the agent thinks.
 
 ## Robot model
 
@@ -36,16 +36,18 @@ pushing against a wall shows no spin.
 
 ## 3D view (chase camera)
 
-- Its yaw trails the rover heading with a 0.45 s time constant. Mouse drag adds azimuth and elevation offsets,
-  and the wheel sets the distance.
+- It starts in front of the rover, a little to its right. Its yaw trails the rover heading with a 0.1 s time
+  constant. Mouse drag adds azimuth and elevation offsets, and the wheel sets the distance.
 - `clear_view` casts rays from the rover to the camera position. If the view is blocked it swings round to the
   nearest clear direction (in 15° steps) or pulls in. It never swings while the user is orbiting (for 1.5 s
   after a drag).
 - The look point sits ahead of and above the rover, so the rover appears low in the frame.
+- `clear_lens` comes closer when furniture would be right in front of the camera and fill the picture.
 
 ## Web map
 
-The scene map shows the green dashed `go_to` path and the rover box with its heading arrow.
+The scene map shows the green dashed `go_to` path, the rover box with its heading arrow, and blue points where
+the lidar hits a movable object.
 
 ## Run outputs (`output/sandbox_<time>/` or `--out`)
 

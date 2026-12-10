@@ -1,7 +1,7 @@
 """Triangles of a room scan for collisions: GLB (binary glTF 2.0) or OBJ, no extra packages.
 
-The cameras draw the file itself (three.js GLTFLoader / OBJLoader, see arena/world.py); Python
-only needs where the surfaces are. Handles what typical scans use: triangle meshes and a node
+Only where the surfaces are (the converter draws the file's meshes itself, see
+tools/world_to_mjcf.py). Handles what typical scans use: triangle meshes and a node
 hierarchy with TRS or matrix transforms. Draco / meshopt-compressed GLB is not supported.
 """
 from __future__ import annotations

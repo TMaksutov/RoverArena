@@ -36,12 +36,11 @@ LLM_HOME = os.environ.get("LLM_HOME", "D:" + os.sep + "ai-models")      # llama.
 
 
 def models() -> dict:
-    """The model menu: {id: label}. Local = the one quantization we use, if it is downloaded (see README)."""
-    files = glob.glob(os.path.join(LLM_HOME, "Qwen3.5-4B", "Qwen3.5-4B-Q8_0.gguf")) if os.name == "nt" else []
+    """The model menu: {id: label}. The local model is listed if its file is downloaded (see README)."""
+    path = os.path.join(LLM_HOME, "Qwen3.5-4B", "Qwen3.5-4B-Q8_0.gguf")
     local = {}                                   # with the size of the file on disk, in GB
-    for f in files:
-        quant = os.path.basename(f)[len("Qwen3.5-4B-"):-5]
-        local[quant] = f"{LOCAL_MODEL} {quant}, {os.path.getsize(f) / 1e9:.1f} GB"
+    if os.name == "nt" and os.path.isfile(path):
+        local["local"] = f"{LOCAL_MODEL} Q8_0, {os.path.getsize(path) / 1e9:.1f} GB"
     if is_local() and local:                     # OpenRouter is offered only to those who do not run the model here
         return local
     return {**local, "openrouter": "OpenRouter " + MODEL.split("/")[-1]}
@@ -56,12 +55,6 @@ def server(path: str):
         return None
 
 
-def loaded() -> str:
-    """Which quantization the local server has loaded ('' = none)."""
-    reply = server("/v1/models")
-    return os.path.basename(reply["data"][0]["id"])[len("Qwen3.5-4B-"):-5] if reply else ""
-
-
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
 
@@ -74,7 +67,7 @@ class Web(Node):
         self.events, self.procs, self.run_dir, self.ever, self.run_id, self.bumps = [], [], None, False, 0, 0
         self.agent = self.note = ""
         self.testing, self.score = False, [0, 0]          # test tasks running; passed and done
-        self.choice = (loaded() or "Q8_0") if is_local() else "openrouter"
+        self.choice = "local" if is_local() else "openrouter"
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
         self.pub_action = self.create_publisher(String, "/arena/action", 10)    # a human's answer in a test
@@ -172,18 +165,18 @@ class Web(Node):
             return
         self.choice = choice
         os.environ["LLM"] = "openrouter" if choice == "openrouter" else "local"      # for agents started from now
-        if choice == "openrouter" or loaded() == choice:
+        if choice == "openrouter" or server("/health"):
             return self.set_agent(self.agent)
         self.note = f"loading {choice}, about half a minute..."
         self.set_agent(self.agent)
-        threading.Thread(target=self._load, args=(choice,), daemon=True).start()
+        threading.Thread(target=self._load, daemon=True).start()
 
-    def _load(self, choice):
+    def _load(self):
         subprocess.call(["wmic", "process", "where", "name='llama-server.exe' and commandline like '%8090%'",
                          "call", "terminate"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1)
         small = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=7)      # minimized
-        subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "local_llm.bat"), choice],
+        subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "local_llm.bat")],
                          startupinfo=small, creationflags=subprocess.CREATE_NEW_CONSOLE)
         end = time.time() + 180
         while time.time() < end and not server("/health"):
@@ -192,7 +185,7 @@ class Web(Node):
         self.note = ""
         self.set_agent(self.agent)                  # a clean start: the questions while loading failed
         if not ready:
-            self.add("fail", f"the local model {choice} did not start: see its window")
+            self.add("fail", "the local model did not start: see its window")
 
     def _spawn(self, cmd, env, tag):
         p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

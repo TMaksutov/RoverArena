@@ -6,12 +6,11 @@
 
 A testbed for robot "brains" (LLM/VLM agents, classic algorithms) on one standard wheeled robot in scanned homes.
 Physics and cameras use **MuJoCo**. All the parts talk over **ROS 2 Humble** topics (RoboStack, native on Windows).
-Branch `ros2-mujoco`, local only.
 
 ## Run
 
-1. `setup.bat` (once): creates the ROS 2 + MuJoCo env in `C:\r4` and downloads the household objects
-   (Poly Haven, CC0, about 45 MB). Put your OpenRouter key in `.env` if you want to use the LLM agents.
+1. `setup.bat` (once): downloads micromamba, creates the ROS 2 + MuJoCo env in `C:\r4` and downloads the household
+   objects (Poly Haven, CC0, about 45 MB). Put your OpenRouter key in `.env` if you want to use the LLM agents.
 2. `start.bat`: converts the scenes on the first run (`tools/convert_all.py`, 1–2 min), then opens
    http://localhost:8080 and starts the long house with no agent (manual control). Pick an agent above the chat; it takes over the running robot.
 
@@ -29,12 +28,11 @@ By default the agents use OpenRouter. To run the model on your own GPU instead, 
 The menu to the right of the agent menu shows the model in use. With `LLM=local` it offers only the local model.
 
 In the UI:
-- **Map**: click to go, right click to stop.
-- **Arrow keys**: drive.
-- **3D view**: drag to orbit, mouse wheel to zoom.
-- **Chat**: the box under the left log.
-
-`go_to` drives around movable objects the rover has seen.
+- **Map** (no agent): click to go, Ctrl+click to add more places, right click to stop. The rover drives around
+  movable objects it has seen.
+- **Arrow keys** (no agent): drive.
+- **3D view**: drag to orbit, mouse wheel to zoom, or WASD.
+- **Chat** (with an agent): the box under the left log.
 
 Rebuild the scenes after changing the converter or the rover:
 
@@ -75,15 +73,21 @@ must still pass all 100. It does not use the AI.
 | `arena/sim_node.py` | MuJoCo simulation node, real time; its docstring lists the ROS interface |
 | `arena/agent_node.py`, `arena/agent_api.py` | run `agents/<name>.py` (`act(obs) -> Action`) as a ROS node |
 | `arena/web_node.py`, `arena/webui.html` | web UI (API on :8080, video streams on :8081) |
+| `arena/llm.py` | `think()`: the agents' only way to the AI model |
+| `agents/template.py` | the agent to start from ([docs/agents.md](docs/agents.md)) |
+| `tests/`, `tools/validate.py` | the 100 test tasks and the scorer |
+| `tools/run_headless.py` | one run without the web page |
+| `tools/check_agent.py` | does an agent file follow the submission rules? |
 | `arena/navmap.py`, `arena/mapdata.py` | A* `go_to`, map files (ROS map_server format) |
 | `tools/world_to_mjcf.py`, `tools/convert_all.py` | scene sources → MJCF packages in `build/scenes/`; (0, 0) is the bottom-left corner of each map (`tools/rezero.py`) |
 | `tools/get_objects.py` | download the household objects |
 | `tools/check_env.py` | quick check: a ROS node starts and MuJoCo renders offscreen |
+| `tools/render_scene.py` | pictures of a converted scene, to check it |
 | `arena/world.py`, `arena/scenes/` | office/scan builders, used only by the converter |
 
 Docs: [docs/README.md](docs/README.md) covers the architecture, writing agents, and notes on MuJoCo, ROS 2 and the assets.
 
 ## Later
 
-Dockerfile for the server, a benchmarking server (sequential headless runs, fixed seeds), lockstep mode,
-and objects in the other scenes.
+A Dockerfile and a benchmarking server (isolated headless runs one after another, fixed seeds), and objects and
+test tasks for the other scenes.

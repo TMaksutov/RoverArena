@@ -142,7 +142,7 @@ class Web(Node):
         agent = req.get("agent") if req.get("agent") in agents() else ""     # "": the human does it
         only = int(req.get("task") or 0)
         self.clear()
-        self.testing, self.score, self.agent, self.now = True, [0, 0], agent, ""
+        self.testing, self.score, self.agent = True, [0, 0], agent
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", VALIDATE_DOMAIN_ID=os.environ.get("ROS_DOMAIN_ID", "0"))
         who = os.path.splitext(os.path.basename(agent))[0] or "manual"
         cmd = [sys.executable, "tools/validate.py", "--show", "--out", "output/web_" + who]     # not a full score's folder
@@ -159,7 +159,7 @@ class Web(Node):
         self.agent = agent if agent in agents() else ""
         self.pub_ui.publish(String(data=json.dumps({"halt": "quiet"})))   # drop what the old agent was driving
         with self.lock:                       # a switch starts clean: new agent process (empty memory), empty log
-            self.events, self.now = [], ""
+            self.events = []
             self.run_id += 1                  # tells the page to wipe both columns
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
@@ -200,16 +200,9 @@ class Web(Node):
         threading.Thread(target=self._read, args=(p, tag), daemon=True).start()
         return p
 
-    now = ""                         # of the agent's last question to the AI
-
     def _read(self, p, tag):
         for line in p.stdout:
             line = "".join(c for c in line if c.isprintable()).rstrip()
-            if line.startswith("PROMPT "):               # what the agent asks the AI
-                _, sensors, now = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))     # panel on top: the
-                if sensors:                              # sensor values only; a question without them (instructions
-                    self.now = now.split(chr(10) + "memory")[0]     # only) changes nothing, memory is in the chat
-                continue
             if line and not line.endswith(" ready") and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
                 line = re.sub(r"^\[(INFO|WARN)\] \[[\d.]+\] \[\w+\]: ", "", line)    # ROS log prefix
                 line = re.sub(r"^Arena running, output -> .*", "Arena running", line)
@@ -307,7 +300,7 @@ def make_handler(node: Web):
                 since = int(m.group(1)) if m else 0
                 with node.lock:
                     return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "model": node.choice,
-                                      "test": f"passed {node.score[0]} of {node.score[1]}" if node.testing else "", "note": node.note, "now": node.now,
+                                      "test": f"passed {node.score[0]} of {node.score[1]}" if node.testing else "", "note": node.note,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")

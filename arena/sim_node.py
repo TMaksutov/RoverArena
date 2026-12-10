@@ -216,6 +216,8 @@ class SimNode(Node):
             self.manual_until = 0.0
             self.nav.stop()
             self.set_velocity(0.0, 0.0)
+            if j["halt"] == "quiet":                  # the web page swaps the agent: nothing to tell it
+                return
             self.tool("cancel", "(map right click)", "stopped")
             self.human_inbox.append("Stop (map right click).")
 
@@ -428,27 +430,10 @@ class SimNode(Node):
         return round(best, 2)
 
     # ------------------------------------------------------------------ camera
-    def lamps_near(self, x, y, shadow):
-        """OpenGL draws only 8 lights: switch on the ceiling lamps nearest the rover; the nearest one casts shadows."""
-        m = self.model
-        if not hasattr(self, "_lamps"):
-            self._lamps = np.array([i for i in range(m.nlight) if (m.light(i).name or "").startswith("lamp")], int)
-        L = self._lamps
-        if not len(L):
-            return
-        d2 = (m.light_pos[L, 0] - x) ** 2 + (m.light_pos[L, 1] - y) ** 2
-        order = L[np.argsort(d2)]
-        m.light_active[L] = 0
-        m.light_active[order[:7]] = 1
-        m.light_castshadow[L] = 0
-        if shadow:
-            m.light_castshadow[order[0]] = 1
-
     def render_cam(self, depth=True):
         if self.cam_r is None:
             self.cam_r = mujoco.Renderer(self.model, CAM_H, CAM_W)
         r = self.cam_r
-        self.lamps_near(*self.pose()[:2], shadow=False)
         if not hasattr(self, "_cam_opt"):
             self._cam_opt = mujoco.MjvOption()
             self._cam_opt.geomgroup[:] = 0
@@ -528,7 +513,6 @@ class SimNode(Node):
             self._view_opt = mujoco.MjvOption()
             self._view_opt.geomgroup[:] = 0
             self._view_opt.geomgroup[1] = self._view_opt.geomgroup[2] = 1    # scene + rover body
-        self.lamps_near(x, y, shadow=True)
         self.view_r.update_scene(self.data, cam, self._view_opt)
         return self.view_r.render()
 

@@ -15,10 +15,10 @@ button{cursor:pointer}.pane{position:relative;border:2px solid #1d2733;border-ra
 
 <div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
 <div class="col"><header>
- <select id="scene"></select><select id="agent"></select><button id="start">Start</button><button id="stop">Stop</button><span id="st"></span>
+ <select id="scene"></select><button id="start">Start</button><button id="stop">Stop</button><span id="st"></span>
 </header><div class="pane"><canvas id="map"></canvas><span class="tag">Map: click = go, right click = stop</span></div></div>
 <div class="pane"><img id="view" alt=""><span class="tag">Arrows drive · drag orbit · wheel zoom</span></div>
-<div class="pane" style="background:#10141a;display:grid;grid-template-columns:1fr 1fr"><div style="display:flex;flex-direction:column;min-height:0"><div id="login" class="lg" style="flex:1"><span class="tag">Input to the agent: results, human messages</span></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:2px solid #1d2733"><span class="tag">Output from the agent: actions, system</span></div></div>
+<div class="pane" style="background:#10141a;display:grid;grid-template-columns:1fr 1fr"><div style="display:flex;flex-direction:column;min-height:0"><select id="agent" style="margin:4px" title="Agent"></select><div id="login" class="lg" style="flex:1"><span class="tag">Input to the agent: results, human messages</span></div><input id="chat" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:2px solid #1d2733"><span class="tag">Output from the agent: actions, system</span></div></div>
 <script>
 const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:0,elevation:-15,distance:1.3};
 async function post(u,b){return fetch(u,{method:'POST',body:JSON.stringify(b||{})})}
@@ -28,12 +28,13 @@ const lanes={};function send(u,b){const l=lanes[u]||(lanes[u]={busy:false,next:n
 const SP=location.protocol+'//'+location.hostname+':'+(+(location.port||80)+1);
 (async()=>{const c=await (await fetch('/api/config')).json();
  $('scene').innerHTML=c.scenes.map(s=>`<option>${s}</option>`).join('');
- $('agent').innerHTML='<option value="">(no agent)</option>'+c.agents.map(s=>`<option>${s}</option>`).join('');
+ $('agent').innerHTML='<option value="">No agent (sandbox)</option>'+c.agents.map(s=>`<option>${s}</option>`).join('');
  const pick=(el,part)=>{for(const o of el.options)if(o.value.includes(part))el.value=o.value};
- pick($('scene'),'hssd_house_long');pick($('agent'),'my_agent');
+ pick($('scene'),'hssd_house_long');
  const r=await (await fetch('/api/state?since=0')).json();       // default demo: start it unless something is already running
  if(!r.running&&!r.ever)$('start').click()})();
 $('start').onclick=()=>post('/api/start',{scene:$('scene').value,agent:$('agent').value});
+$('agent').onchange=()=>post('/api/agent',{agent:$('agent').value});   // swaps the agent, the robot stays where it is
 $('stop').onclick=()=>post('/api/stop');
 $('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=''}};
 function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}

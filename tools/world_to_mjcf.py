@@ -10,7 +10,8 @@ Output folder:
     map/         map.pgm, map.yaml, map_points.npy/.csv (what the brains get at the start)
     meshes/, textures/
 
-The collision boxes come from the 2 cm obstacle grid (everything solid between the floor and 20 cm),
+Movable objects collide with the boxes of footprint_boxes().
+The collision boxes of the house come from the 2 cm obstacle grid (everything solid between the floor and 20 cm),
 merged into rectangles, because MuJoCo collides meshes as convex hulls only.
 This tool uses the old scene builders (arena/scenes) once, offline; the sim only reads the package.
 """
@@ -20,6 +21,7 @@ import os
 import shutil
 import sys
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -290,8 +292,8 @@ def block(g, void):
 
 
 def room_lamps(xml_path, rm):
-    """Ceiling lamps: one in the middle of every room (big rooms get more), each a spot light just under the
-    ceiling plus a glowing fixture. Rooms = free space split at doors (cells over 0.45 m from any wall)."""
+    """Glowing ceiling lamps, one in the middle of every room (big rooms get more), and the lights of the scene.
+    Rooms = free space split at doors (cells over 0.45 m from any wall)."""
     import mujoco
     from scipy import ndimage
     m = mujoco.MjModel.from_xml_path(xml_path)
@@ -324,11 +326,14 @@ def room_lamps(xml_path, rm):
         x, y = rm.origin[0] + (ii + 0.5) * rm.res, rm.origin[1] + (j + 0.5) * rm.res
         h = mujoco.mj_ray(m, d, np.array([x, y, 0.5]), np.array([0.0, 0.0, 1.0]), mask, 1, -1, gid)
         top = 0.5 + h if 0 <= h < 3.5 else 2.6
-        out.append(f'<light name="lamp{i}" pos="{x:.2f} {y:.2f} {top - 0.1:.2f}" dir="0 0 -1" cutoff="80" exponent="2" '
-                   f'diffuse="0.62 0.59 0.53" specular="0.1 0.1 0.1" attenuation="1 0 0.04" castshadow="false"/>')
         out.append(f'<geom type="cylinder" size="0.16 0.015" pos="{x:.2f} {y:.2f} {top - 0.03:.2f}" material="lampshade" '
                    f'contype="0" conaffinity="0" group="1"/>')
     print(f"{len(spots)} ceiling lamps")
+    # The light itself does not come from the lamps (OpenGL draws only 8 of them, so they would have to switch
+    # while driving): four fixed lights from four sides, the same in every room.
+    for dx, dy in ((0.7, 0.3), (-0.5, 0.6), (-0.6, -0.4), (0.4, -0.7)):
+        out.append(f'<light directional="true" dir="{dx} {dy} -0.9" diffuse="0.23 0.22 0.2" specular="0.03 0.03 0.03" '
+                   f'castshadow="false"/>')
     return "    " + (chr(10) + "    ").join(out) + chr(10)
 
 
@@ -372,9 +377,11 @@ def object_parts(pkg, oid, keep, scale):
     allv = np.vstack([v for _, v in parts])
     lo, hi = allv.min(0), allv.max(0)
     shift = np.array([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
-    geoms = []
+    geoms, faces, n = [], [], 0
     for g, V in parts:
         V = V + shift
+        faces.append(np.asarray(g.faces, np.int64) + n)
+        n += len(V)
         mat = getattr(g.visual, "material", None)
         img = getattr(mat, "baseColorTexture", None)
         uv = getattr(g.visual, "uv", None)
@@ -385,7 +392,7 @@ def object_parts(pkg, oid, keep, scale):
         mn = pkg.mesh(V, np.asarray(g.faces, np.int64), np.asarray(uv, float) if tex else None)
         geoms.append(f'<geom type="mesh" mesh="{mn}" material="{pkg.material(("o", oid, len(geoms)), [0.8, 0.8, 0.8, 1], tex)}" '
                      f'contype="0" conaffinity="0" group="1" density="0"/>')
-    return geoms, allv + shift
+    return geoms, allv + shift, np.vstack(faces)
 
 
 def house_objects(pkg, rm, info):
@@ -435,7 +442,7 @@ def house_objects(pkg, rm, info):
     for n, (oid, keep, scale, kg, shape, room) in enumerate(OBJECTS):
         if not os.path.exists(os.path.join(ROOT, "assets", "objects", oid)):
             continue
-        geoms, V = object_parts(pkg, oid, keep, scale)
+        geoms, V, F = object_parts(pkg, oid, keep, scale)
         rad = float(np.hypot(V[:, 0], V[:, 1]).max())
         spot = None
         names = [nm for nm in room.split("|") if nm in (info.rooms or {})] or ["*"]
@@ -470,20 +477,30 @@ def house_objects(pkg, rm, info):
                        f'<geom type="sphere" size="{r:.4f}" mass="{kg}" group="3" rgba="0.2 0.4 1 0.3" friction="0.6 0.01 0.01"/>'
                        f'<body pos="0 0 {-r:.4f}">{vis}</body></body>')
         else:
-            hull = trimesh_hull(V)
-            hn = pkg.mesh(hull.vertices, np.asarray(hull.faces, np.int64))
-            pkg.assets[-1] = pkg.assets[-1].replace(' inertia="shell"', "")
+            boxes = footprint_boxes(V, F)
+            area = sum(hx * hy for _, _, hx, hy in boxes)
+            body = "".join(f'<geom type="box" pos="{cx:.4f} {cy:.4f} 0.06" size="{hx:.4f} {hy:.4f} 0.06" group="3" '
+                           f'mass="{kg * hx * hy / area:.5f}" rgba="0.2 0.4 1 0.3" friction="0.6 0.01 0.01"/>'
+                           for cx, cy, hx, hy in boxes)
             slide = "".join(f'<joint type="slide" axis="{ax}" damping="{0.5 * kg:.3f}" frictionloss="{fl:.3f}"/>' for ax in ("1 0 0", "0 1 0"))
             out.append(f'<body name="obj{n}_{oid}" pos="{x:.3f} {y:.3f} 0.005" euler="0 0 {yaw:.3f}">{slide}'
                        f'<joint type="hinge" axis="0 0 1" damping="{0.05 * kg:.3f}" frictionloss="{0.3 * fl * rad:.3f}"/>'
-                       f'<geom type="mesh" mesh="{hn}" mass="{kg}" group="3" rgba="0.2 0.4 1 0.3" friction="0.6 0.01 0.01"/>{vis}</body>')
+                       f'{body}{vis}</body>')
     return out
 
 
-def trimesh_hull(V):
+def footprint_boxes(V, F, top=0.12, res=0.01):
+    """Collision shape of an object: what its surface covers between the floor and the rover's height, as boxes
+    (cx, cy, hx, hy). So the rover passes between the legs of a chair, and the lidar sees the legs."""
     import trimesh
-    return trimesh.PointCloud(V).convex_hull
-
+    mesh = trimesh.Trimesh(V, F, process=False)
+    points = trimesh.sample.sample_surface(mesh, int(mesh.area * 100000) + 2000, seed=0)[0]
+    points = points[(points[:, 2] > 0.004) & (points[:, 2] < top)]
+    origin = points[:, :2].min(0)
+    ij = ((points[:, :2] - origin) / res).astype(int)
+    occ = np.zeros((ij[:, 1].max() + 1, ij[:, 0].max() + 1), bool)
+    occ[ij[:, 1], ij[:, 0]] = True
+    return collision_boxes(SimpleNamespace(occ=occ, origin=origin, res=res))
 
 
 def convert(map_json, out):

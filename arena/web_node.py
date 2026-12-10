@@ -88,11 +88,22 @@ class Web(Node):
         self.events, self.info, self.state, self.bumps = [], None, None, 0
         self.run_id += 1
         self.procs = [self._spawn(sim, env, "sim")]
-        agent = req.get("agent")
-        if agent:
+        self.add("sys", f"--- started {scene}")
+        if req.get("agent"):
             time.sleep(1.5)
+            self.set_agent(req["agent"])
+
+    def set_agent(self, agent):
+        """Replace the running agent ('' = none); the sim keeps running."""
+        if not self.running():
+            return
+        self._kill(self.procs[1:])
+        del self.procs[1:]
+        self.pub_ui.publish(String(data=json.dumps({"halt": "quiet"})))   # drop what the old agent was driving
+        if agent in agents():
+            env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             self.procs.append(self._spawn([sys.executable, "-m", "arena.agent_node", agent], env, "agent"))
-        self.add("sys", f"--- started {scene} with {agent or 'no agent'}")
+        self.add("sys", f"--- agent: {agent or 'none (sandbox)'}")
 
     def _spawn(self, cmd, env, tag):
         p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -107,13 +118,16 @@ class Web(Node):
                 self.add("tool" if "tool @" in line else "sys", line if tag == "sim" else f"[{tag}] {line}")
 
     def stop(self):
-        for p in self.procs:
-            if p.poll() is None:
-                subprocess.call(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) \
-                    if os.name == "nt" else p.kill()
+        self._kill(self.procs)
         if self.procs:
             self.add("sys", "--- stopped")
         self.procs = []
+
+    def _kill(self, procs):
+        for p in procs:
+            if p.poll() is None:
+                subprocess.call(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) \
+                    if os.name == "nt" else p.kill()
 
     def running(self):
         return any(p.poll() is None for p in self.procs)
@@ -200,6 +214,8 @@ def make_handler(node: Web):
             try:
                 if self.path == "/api/start":
                     node.start(req)
+                elif self.path == "/api/agent":
+                    node.set_agent(req.get("agent") or "")
                 elif self.path == "/api/stop":
                     node.stop()
                 elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human @'

@@ -1,27 +1,7 @@
 """
 YOUR FIRST ROBOT AGENT.  Loop: LISTEN -> LOOK -> THINK (ask an AI) -> ACT, again and again.
 Start it, then type a goal in the chat box, for example:  find the sofa
-
-This file uses EVERYTHING the robot can do and sense. There is nothing else.
-
-  COMMANDS  Action(...)                        SENSORS  robot....
-    move=0.5       drive 0.5 m (-0.5 = back)     rgb      photo (only right after look=True)
-    turn=45        turn 45 degrees (+ = left)    depth    distance to every point of the photo, m
-    linear=0.2     drive by hand, m/s            front_m  free space ahead, m
-    angular=0.8    spin by hand, rad/s           collided True when touching something
-    go_to=[x, y]   drive to a place on the map   pose     where you are: x, y, direction
-    cancel=True    stop now                      motion   what the wheels are doing now
-    look=True      take a photo                  nav      result of the last go_to / move / turn
-    pixel_to_map   photo point -> map place      pixels   answer to pixel_to_map
-    map_click      click on the map picture      map      the map picture, like on the web page
-                                                 objects  points on things around you
-                                                 path     the way go_to is driving now
-    report={...}   tell the judges something     look     seconds until the camera is ready
-    finish=...     "I am done"                   human    new chat messages
-    usage={...}    log what the AI call cost     visited  places you drove through
-                                                 seen     places your photos have shown
-                                                 task, time, step
-  AT THE START  info: a folder for your memory, camera size, speed limits, the map files
+Everything the robot can do and sense is listed in docs/agents.md, and used here.
 """
 import base64
 import io

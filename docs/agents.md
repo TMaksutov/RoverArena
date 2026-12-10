@@ -39,8 +39,31 @@ crashes the run.
 The agent has what the human has on the web page: `obs.map` is the same map picture, `obs.objects` the blue
 dots, `obs.path` the green path, and `Action(map_click=[u, v])` clicks on that picture to drive there.
 
+Everything an agent can do and sense:
+
+```
+  COMMANDS  Action(...)                        SENSORS  robot....
+    move=0.5       drive 0.5 m (-0.5 = back)     rgb      photo (only right after look=True)
+    turn=45        turn 45 degrees (+ = left)    depth    distance to every point of the photo, m
+    linear=0.2     drive by hand, m/s            front_m  free space ahead, m
+    angular=0.8    spin by hand, rad/s           collided True when touching something
+    go_to=[x, y]   drive to a place on the map   pose     where you are: x, y, direction
+    cancel=True    stop now                      motion   what the wheels are doing now
+    look=True      take a photo                  nav      result of the last go_to / move / turn
+    pixel_to_map   photo point -> map place      pixels   answer to pixel_to_map
+    map_click      click on the map picture      map      the map picture, like on the web page
+                                                 objects  points on things around you
+                                                 path     the way go_to is driving now
+    report={...}   tell the judges something     look     seconds until the camera is ready
+    finish=...     "I am done"                   human    new chat messages
+    usage={...}    log what the AI call cost     visited  places you drove through
+                                                 seen     places your photos have shown
+                                                 task, time, step
+  AT THE START  info: a folder for your memory, camera size, speed limits, the map files
+```
+
 Template: `agents/my_agent/agent.py`, the only agent. It uses every command, sensor and start-up value at least
-once (the list is at the top of the file), keeps a memory, calls an AI (OpenRouter) and reads photos. Copy the
+once (see the list above), keeps a memory, calls an AI (OpenRouter) and reads photos. Copy the
 folder to make your own. If you add a field to `arena/agent_api.py`, use it in the template too.
 
 The key is read from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.

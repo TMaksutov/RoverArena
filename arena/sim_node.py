@@ -754,16 +754,20 @@ class SimNode(Node):
             self.pub_live_cam.publish(self.jpeg(self.lens(self.render_cam(depth=False))))
 
     # ------------------------------------------------------------------ run
+    def read_messages(self):
+        for _ in range(20):          # spin_once handles ONE message: drain the queue, or a held key lags behind
+            rclpy.spin_once(self, timeout_sec=0)
+
     def run(self):
         wall0 = time.perf_counter()
         ticks = int(self.a.duration * CONTROL_HZ)
         for _ in range(ticks):
-            rclpy.spin_once(self, timeout_sec=0)
+            self.read_messages()
             self.control_tick()
             for k in range(LIVE_SLICES):                 # several slices per tick: smoother live pictures
                 n = self.substeps // LIVE_SLICES + (1 if k < self.substeps % LIVE_SLICES else 0)
                 self.physics(n)
-                rclpy.spin_once(self, timeout_sec=0)
+                self.read_messages()
                 lag = self.sim_time - (time.perf_counter() - wall0)
                 if self.a.fast or lag > -0.03:           # behind real time: skip the pictures, never the physics
                     self.live_views()

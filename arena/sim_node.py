@@ -383,7 +383,7 @@ class SimNode(Node):
 
     def scan_objects(self, pose):
         """Lidar-like: 360 rays at 6 cm height; points that hit a movable object (not on the scanned plan) are shown
-        on the web map only while the rover can see them. UI only: brains do not get them."""
+        as blue points on the web map and on the AI's map, only while the lidar sees them."""
         if not self.movable.any():
             return []
         n = 240
@@ -656,8 +656,9 @@ class SimNode(Node):
         v_lin = float(self.data.qvel[0] * math.cos(pose[2]) + self.data.qvel[1] * math.sin(pose[2]))
         v_ang = float(self.data.qvel[2])
         motion = self.motion(v_lin, v_ang, front)
+        hits = self.scan_objects(pose)                        # blue points on both maps
         state = {"step": self.step_i, "time": round(self.sim_time, 3), "pose": [round(p, 4) for p in pose],
-                 "motion": motion, "front_m": front, "collided": self.bump, "bumped": self.latch_bump(pose), "task": self.task,
+                 "motion": motion, "front_m": front, "collided": self.bump, "bumped": self.latch_bump(pose), "scan": hits, "task": self.task,
                  "nav": self.nav.status(), "human": human,
                  "pixels": pixels, "photo_t": self.photo_t if photo else None,
                  "look": {"ready_in_s": math.ceil(max(0.0, self.look_ready_at - self.sim_time - 1e-6) * 100) / 100,
@@ -668,7 +669,7 @@ class SimNode(Node):
         if nv.path and nv.target is not None:
             state["ui"] = {"nav_path": [[round(pose[0], 2), round(pose[1], 2)]] + [[round(a, 2), round(b, 2)] for a, b in nv.path],
                            "nav_target": [round(nv.target[0], 2), round(nv.target[1], 2)]}
-        self.nav.pl and self.nav.pl.set_seen(self.scan_objects(pose), self.sim_time)   # go_to plans around them
+        self.nav.pl and self.nav.pl.set_seen(hits, self.sim_time)   # go_to plans around them
         self.pub_state.publish(jstr(state))
         self.publish_pose(pose, v_lin, v_ang)
         self.log_tick(pose, state)

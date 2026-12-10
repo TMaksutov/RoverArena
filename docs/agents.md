@@ -61,7 +61,7 @@ class Agent(BaseAgent):
 `arena/agent_node.py` runs it as a ROS 2 node. It shows up in the web UI agent list as soon as the file
 exists. See the field comments in `arena/agent_api.py`:
 
-- **Observation**: `pose`, `collided`, `bumped` ("front"/"back"), `front_m`, `motion`, `nav`, `look`, `pixels`,
+- **Observation**: `pose`, `collided`, `bumped` ("front"/"back"), `lidar` ([x, y] points on movable things), `front_m`, `motion`, `nav`, `look`, `pixels`,
   `human`, and `rgb` (only on the state that follows a `look`).
 - **Action**: `linear`/`angular` (held until the next action), `go_to` [x, y] (A* planner), `turn` (degrees),
   `move` (metres), `cancel`, `look` (5 s cooldown), `pixel_to_map` [[u, v], …] (photo pixel → map x, y),

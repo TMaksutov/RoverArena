@@ -28,12 +28,12 @@ class MapView:
             step = 1
         for x in range(math.ceil(self.x0 / step) * step, int(x1) + 1, step):
             u = self.pixel(x, self.y0)[0]
-            pen.line([(u, 0), (u, high)], fill=(50, 80, 150))
-            pen.text((u + 2, high - 16), str(x), fill=(130, 170, 255), font=font)
+            pen.line([(u, 0), (u, high)], fill=(80, 80, 80))
+            pen.text((u + 2, high - 16), str(x), fill=(170, 170, 170), font=font)
         for y in range(math.ceil(self.y0 / step) * step, int(y1) + 1, step):
             v = self.pixel(self.x0, y)[1]
-            pen.line([(0, v), (wide, v)], fill=(50, 80, 150))
-            pen.text((2, v - 16), str(y), fill=(130, 170, 255), font=font)
+            pen.line([(0, v), (wide, v)], fill=(80, 80, 80))
+            pen.text((2, v - 16), str(y), fill=(170, 170, 170), font=font)
 
     def pixel(self, x: float, y: float):
         return ((x - self.x0) / self.res * self.scale, (self.rows - (y - self.y0) / self.res) * self.scale)
@@ -41,11 +41,14 @@ class MapView:
     def world(self, u: float, v: float):
         return [round(self.x0 + u / self.scale * self.res, 2), round(self.y0 + (self.rows - v / self.scale) * self.res, 2)]
 
-    def draw(self, pose, path) -> np.ndarray:
+    def draw(self, pose, path, lidar=()) -> np.ndarray:
         picture = self.base.copy()
         pen = ImageDraw.Draw(picture)
         if len(path) > 1:                                               # green: where it is driving
             pen.line([self.pixel(*p) for p in path], fill=(50, 220, 50), width=2)
+        for p in lidar:                                                 # blue: movable things the lidar sees
+            u, v = self.pixel(*p)
+            pen.rectangle([u - 2, v - 2, u + 2, v + 2], fill=(50, 150, 255))
         (u, v), a = self.pixel(pose[0], pose[1]), pose[2]               # red arrow: the robot
         tip = [(u + r * math.cos(a + t), v - r * math.sin(a + t)) for r, t in ((12, 0), (9, 2.4), (9, -2.4))]
         pen.polygon(tip, fill=(255, 80, 80), outline=(255, 255, 255))

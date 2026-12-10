@@ -53,6 +53,7 @@ class Observation:
     time: float                    # simulated seconds since start
     rgb: Optional[np.ndarray]      # camera HxWx3 uint8, only on the tick after Action(look=True); else None
     collided: bool                 # bump sensor: touching something other than the floor
+    lidar: list = field(default_factory=list)   # [[x, y]] where the lidar sees a movable thing now (blue on the map)
     bumped: str = ""               # "front" or "back" while the robot is still where it bumped, else ""
     task: str = ""                 # current natural-language task ("find the red chair", ...)
     pose: Optional[Tuple[float, float, float]] = None    # x, y (m), yaw (rad) in the map frame

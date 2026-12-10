@@ -8,7 +8,7 @@ map's blue lidar points or scores.
 
 You submit **one Python file** with a class `Agent(StepAgent)` or `Agent(BaseAgent)`. Rules:
 
-- Imports: the Python standard library, `numpy`, `PIL`, `arena.agent_api` and `arena.llm`. Nothing else.
+- Imports: the Python standard library, `numpy`, `PIL`, `arena.agent_api`, `arena.llm` and `arena.mapdata` (reads the map). Nothing else.
 - Ask the AI only with `think()` from `arena.llm`. There is no other internet access.
 - No containers, no ROS knowledge needed: the server runs your file.
 
@@ -21,8 +21,8 @@ readable by the agent). That server is not built yet.
 ## The easy way: `StepAgent`
 
 Write only `step(robot)`. It runs when there is something to decide: the human gave a goal, the robot stands still,
-all commands are done and there is a fresh photo. `StepAgent` listens to the chat (a message starting with "stop"
-stops), keeps `self.goal`, runs the commands one after another, stops on a bump and takes photos.
+all commands are done and there is a fresh photo. `StepAgent` listens to the chat (a "stop" message halts the
+robot; "stop on the carpet" goes to your agent as a goal), keeps `self.goal`, runs the commands one after another, stops on a bump and takes photos.
 A new message during a trip also calls `step()`, while the robot keeps driving: an answer with only `say` is told
 to the human and the trip goes on; any other command replaces the trip.
 It remembers nothing for you: `self.events` holds only what happened since your last `step()` (human messages,
@@ -121,7 +121,7 @@ Everything an agent can do and sense:
   AT THE START  info: a folder for your memory, camera size, speed limits, the map files
 ```
 
-## The example agent and the AI
+## The example agents and the AI
 
 Template: `agents/my_agent/agent.py`, a `StepAgent` with five tools. Copy the folder to make your own.
 
@@ -150,3 +150,6 @@ fields as `Action`) or `/cmd_vel`. Topic details are in the docstring of `arena/
 - Headless: `python tools/run_headless.py --scene build/scenes/office --agent agents/<name>/agent.py --duration 120`
   (add `--fast`: quicker than real time, and the world stands still while your agent thinks)
   writes `output/<run>/summary.json` plus `participant/log.jsonl` (each tick) and `tools.jsonl` (each command).
+- Score: `python tools/validate.py --agent agents/<name>/agent.py` runs the 100 tasks of `tests/tasks.py` in the
+  long house and prints PASS or FAIL with the reason (`--only 1-10`, `--kind find`; logs in `output/validate_<name>/`).
+  [tests/questions.md](../tests/questions.md) lists the tasks. The template passed 51 of 100 (Qwen3.5-4B Q8).

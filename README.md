@@ -52,6 +52,20 @@ Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus p
 Add `--fast` to run faster than real time. The simulation then waits while the agent thinks, so a slow computer or AI
 server does not change the result. `--duration` counts simulated seconds only.
 
+### Score an agent
+
+100 tasks (talking, looking, driving, finding, hiding, pushing, remembering), each with its start point and an
+automatic pass rule: [tests/questions.md](tests/questions.md). To try one by hand, pick it in the **Test task** menu
+of the web page: the arena starts again with the robot at the task's point, facing its way, and the message in the
+chat box.
+
+```powershell
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\validate.py --agent agents/my_agent/agent.py
+```
+
+`--oracle` instead of `--agent` runs a built-in perfect solver: after changing the scene, the tasks or the robot it
+must still pass all 100. It does not use the AI.
+
 ## Parts
 
 | Path | What |

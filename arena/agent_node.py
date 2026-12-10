@@ -40,6 +40,29 @@ def img_to_np(m: Image):
     return np.frombuffer(bytes(m.data), np.uint8).reshape(m.height, m.width, 3).copy()
 
 
+def observation(s: dict, rgb=None) -> Observation:
+    """What the agent gets, from one /arena/state message and its photo."""
+    return Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]), bumped=s.get("bumped", ""),
+                       lidar=s.get("scan") or [], unreachable=s.get("unreachable") or [], task=s.get("task", ""),
+                       pose=tuple(s["pose"]), nav=s.get("nav") or {}, front_m=s.get("front_m"), motion=s.get("motion") or {},
+                       pixels=s.get("pixels") or [], path=[tuple(p) for p in (s.get("ui") or {}).get("nav_path", [])],
+                       look=s.get("look") or {}, human=s.get("human") or [])
+
+
+def decide(agent, view, o: Observation) -> dict:
+    """Run the agent on one observation: its Action as a dict ({} if it failed)."""
+    try:
+        if view:
+            o.map = view.draw(o.pose, o.path, o.lidar, o.unreachable)
+        act = agent.act(o)
+        if view and getattr(act, "map_click", None):     # a click on the map picture
+            act.go_to, act.map_click = view.world(*act.map_click[:2]), None
+    except Exception:
+        traceback.print_exc()
+        act = None
+    return {} if act is None else act.to_dict() if hasattr(act, "to_dict") else dict(act)
+
+
 class AgentNode(Node):
     def __init__(self, agent_path, config):
         super().__init__("arena_agent")
@@ -110,12 +133,7 @@ class AgentNode(Node):
             self.deliver(s, None)
 
     def deliver(self, s, rgb):
-        o = Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]), bumped=s.get("bumped", ""), lidar=s.get("scan") or [], unreachable=s.get("unreachable") or [],
-                        task=s.get("task", ""), pose=tuple(s["pose"]), nav=s.get("nav") or {},
-                        front_m=s.get("front_m"), motion=s.get("motion") or {},
-                        pixels=s.get("pixels") or [],
-                        path=[tuple(p) for p in (s.get("ui") or {}).get("nav_path", [])],
-                        look=s.get("look") or {}, human=s.get("human") or [])
+        o = observation(s, rgb)
         with self.lock:
             p = self.pending
             if p is not None:                      # the agent is still busy: merge, do not lose anything
@@ -135,16 +153,7 @@ class AgentNode(Node):
                 while self.pending is None:
                     self.lock.wait()
                 o, self.pending = self.pending, None
-            try:
-                if self.view:
-                    o.map = self.view.draw(o.pose, o.path, o.lidar, o.unreachable)
-                act = self.agent.act(o)
-                if self.view and getattr(act, "map_click", None):     # a click on the map picture
-                    act.go_to, act.map_click = self.view.world(*act.map_click[:2]), None
-            except Exception:
-                traceback.print_exc()
-                act = None
-            d = {} if act is None else act.to_dict() if hasattr(act, "to_dict") else dict(act)
+            d = decide(self.agent, self.view, o)
             d["step"] = o.step                  # the answer to this tick (a sim with --wait-agent waits for it)
             self.pub.publish(String(data=json.dumps(d, default=str)))
 

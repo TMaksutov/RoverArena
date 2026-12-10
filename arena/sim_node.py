@@ -84,6 +84,14 @@ def plain(text):
     return re.sub(r"(mov\w+) ([+-])", lambda m: m[1] + (" back " if m[2] == "-" else " "), text)
 
 
+def spawn_point(named: dict, spawn: str = None) -> dict:
+    """--spawn: a name from scene.json, or "x,y" / "x,y,yaw_degrees". None = the first named point."""
+    if spawn and "," in spawn:
+        x, y, *yaw = [float(v) for v in spawn.split(",")]
+        return {"x": x, "y": y, "yaw": math.radians(yaw[0]) if yaw else 0.0}
+    return named[spawn or next(iter(named))]
+
+
 class SimNode(Node):
     def __init__(self, a):
         super().__init__("arena_sim")
@@ -95,7 +103,7 @@ class SimNode(Node):
         self.data = mujoco.MjData(self.model)
         self.dt = float(self.model.opt.timestep)
         self.substeps = int(round(1.0 / CONTROL_HZ / self.dt))
-        sp = meta["spawn_points"][a.spawn or next(iter(meta["spawn_points"]))]
+        sp = spawn_point(meta["spawn_points"], a.spawn)
         self.data.qpos[:3] = [sp["x"], sp["y"], sp["yaw"]]
         mujoco.mj_forward(self.model, self.data)
         self.rover = self.model.body("rover").id

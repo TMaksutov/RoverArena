@@ -7,7 +7,7 @@ import ast
 import sys
 
 ALLOWED = set(sys.stdlib_module_names) | {"numpy", "PIL"}
-ARENA = {"arena.agent_api", "arena.llm"}
+ARENA = {"arena.agent_api", "arena.llm", "arena.mapdata"}     # mapdata: reading the map files
 
 
 def problems(source: str) -> list:

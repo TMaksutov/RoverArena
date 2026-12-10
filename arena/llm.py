@@ -40,7 +40,7 @@ def think(question: str, *pictures, tools: list, thinking: bool = False):
         content.append({"type": "image_url", "image_url": {"url": url}})
     local = is_local()
     model = LOCAL_MODEL if local else MODEL
-    body = {"model": model, "temperature": 0.2, "tools": tools, "tool_choice": "required",
+    body = {"model": model, "temperature": float(os.environ.get("LLM_TEMPERATURE", 0.2)), "tools": tools, "tool_choice": "required",
             "max_tokens": 2000 if thinking else 800,   # 800 = some 15 commands ("all rooms"); more is the AI looping
             "messages": [{"role": "user", "content": content}]}
     headers = {"Content-Type": "application/json"}

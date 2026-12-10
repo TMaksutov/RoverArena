@@ -9,6 +9,7 @@ through this node: /arena/state, /arena/info, /arena/live/view, /arena/live/came
 from __future__ import annotations
 
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -210,6 +211,15 @@ class Web(Node):
         return any(p.poll() is None for p in self.procs)
 
 
+def tasks():
+    """The test tasks of tests/tasks.py, for the page's task menu: pick one and the robot starts at its point."""
+    spec = importlib.util.spec_from_file_location("arena_tasks", os.path.join(ROOT, "tests", "tasks.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return [{"id": t["id"], "spawn": ",".join(map(str, t["start"])), "msgs": [s["msg"] for s in t["steps"]],
+             "rule": module.rules(t)} for t in module.TASKS]
+
+
 def scenes():
     return sorted(os.path.relpath(os.path.dirname(p), ROOT).replace(os.sep, "/")
                   for p in glob.glob(os.path.join(ROOT, "build", "scenes", "*", "scene.xml")))
@@ -266,7 +276,7 @@ def make_handler(node: Web):
             if p in ("/", "/index.html"):
                 return self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
             if p == "/api/config":
-                return self.send({"scenes": scenes(), "agents": agents(), "models": models()})
+                return self.send({"scenes": scenes(), "agents": agents(), "models": models(), "tasks": tasks()})
             if p == "/api/state":
                 m = re.search(r"since=(\d+)", q)
                 since = int(m.group(1)) if m else 0

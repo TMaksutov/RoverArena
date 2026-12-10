@@ -21,6 +21,7 @@ or a class named ``Agent`` (subclass of BaseAgent, constructed as Agent(config))
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -37,6 +38,10 @@ TOOLS = [
     tool("map_click", "drive to a place on picture 2, the map; x, y in metres, read from its grid lines. Several places: one call for each, in the order to visit them", saw="string", x="number", y="number"),
     tool("say", "talk to the human and stop: answer a greeting or question, say what you did, or ask", saw="string", text="string"),
 ]
+
+
+# "stop", "stop now", "Stop (map right click)." halt at once; "stop on the red carpet" is a goal for the AI
+HALT = re.compile(r"\s*stop\b(?!\s+(on|onto|at|in|inside|near|by|next|under|behind|beside|between|before|after)\b)", re.I)
 
 
 @dataclass
@@ -117,7 +122,7 @@ class StepAgent(BaseAgent):
     step() runs when there is something to decide: the human gave a goal, the robot stands still, all commands are
     done and there is a fresh photo. A new message also calls it, while the robot keeps driving: an answer with only say
     lets the trip go on, new commands replace it. This class does the rest: listens to the chat (a message starting
-    with "stop" stops at once), keeps self.goal, runs the commands one after another, stops on a bump, takes photos.
+    with "stop" stops at once, unless it says where to stop), keeps self.goal, runs the commands one after another, stops on a bump, takes photos.
     The commands are TOOLS (above). It remembers nothing for you: self.events is only what happened since your last
     step() (what the human said, the commands that ran, why one failed). Keeping a memory is your agent's job.
     """
@@ -164,7 +169,7 @@ class StepAgent(BaseAgent):
             text = robot.human[-1]["text"]
             self._short = ""
             self._note(f"human: {text}")
-            if text.lower().startswith("stop"):
+            if HALT.match(text):
                 self.goal, self._queue, self._sent, self._ask = "", [], None, False
                 return Action(cancel=True)
             if not self._ask:

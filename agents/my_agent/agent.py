@@ -1,5 +1,7 @@
 """ YOUR FIRST ROBOT AGENT. StepAgent listens, waits and takes photos; See docs/agents.md. """
 
+import math
+
 from arena.agent_api import TOOLS, StepAgent
 from arena.llm import think
 
@@ -38,6 +40,7 @@ class Agent(StepAgent):
         question = RULES + f"""
 NOW
 position: {here}
+direction: {round(math.degrees(robot.pose[2]))} degrees (0 = right on the map, 90 = up)
 free ahead: {robot.front_m} m
 places before: {self.places[-8:]}
 memory, oldest first:

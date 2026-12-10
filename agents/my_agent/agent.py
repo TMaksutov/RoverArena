@@ -31,7 +31,7 @@ In every tool, "saw" is a few words on what picture 1 shows NOW, not what you sa
 If the human only greets you or asks a question, do NOT move: only call say with your reply.
 Do what the last "human:" line of your memory asks.
 Move only if the human asked you to move or to find something. Never repeat commands that are carried out.
-Call all the tools you need, in order; for several places call map_click once for each. After move or turn always add say in the same answer.
+Call all the tools you need, in order; for several rooms or places call map_click several times in one answer, each far from the others. After move or turn always add say in the same answer.
 """
 
 

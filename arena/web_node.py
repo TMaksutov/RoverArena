@@ -36,10 +36,10 @@ LLM_HOME = os.environ.get("LLM_HOME", "D:" + os.sep + "ai-models")      # llama.
 
 
 def models() -> dict:
-    """The model menu: {id: label}. Local = every quantization of the model that is downloaded (see README)."""
-    files = glob.glob(os.path.join(LLM_HOME, "Qwen3.5-4B", "Qwen3.5-4B-*.gguf")) if os.name == "nt" else []
+    """The model menu: {id: label}. Local = the one quantization we use, if it is downloaded (see README)."""
+    files = glob.glob(os.path.join(LLM_HOME, "Qwen3.5-4B", "Qwen3.5-4B-Q8_0.gguf")) if os.name == "nt" else []
     local = {}                                   # with the size of the file on disk, in GB
-    for f in sorted(files, reverse=True):
+    for f in files:
         quant = os.path.basename(f)[len("Qwen3.5-4B-"):-5]
         local[quant] = f"{LOCAL_MODEL} {quant}, {os.path.getsize(f) / 1e9:.1f} GB"
     return {**local, "openrouter": "OpenRouter " + MODEL.split("/")[-1]}

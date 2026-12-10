@@ -14,11 +14,11 @@ button{cursor:pointer}.pane{position:relative;border:1px solid #848b95;border-ra
 .you{color:#004a9c}.tool{color:#7a4500}.saw{color:#1c5c2c}.fail{color:#a00000;font-weight:bold}.sys{color:#454c57}#chat{flex:none;height:28px;box-sizing:border-box}.lg .n{color:#1c5c2c;margin-left:6px}
 </style></head><body>
 
-<div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><img id="cam" alt=""><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
+<div class="pane"><div class="keypad" id="keypad"><i></i><b data-k="ArrowUp">↑</b><i></i><b data-k="ArrowLeft">←</b><b data-k="ArrowDown">↓</b><b data-k="ArrowRight">→</b></div><canvas id="cam"></canvas><span class="tag" id="camres" style="left:auto;right:8px"></span></div>
 <div class="col"><header>
  <select id="scene"></select><select id="task" title="Test task: pick one and the robot does it"></select><button id="runall" title="Run and judge all the test tasks" style="white-space:nowrap">Run all</button><span id="st"></span>
 </header><div class="pane"><canvas id="map"></canvas><span class="tag">Map<span id="maptip">: click = go, Ctrl+click = more places, right click = stop</span></span></div></div>
-<div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><img id="view" alt=""><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
+<div class="pane"><div class="keypad" id="viewpad"><i></i><b data-k="KeyW" title="zoom in">W</b><i></i><b data-k="KeyA" title="rotate">A</b><b data-k="KeyS" title="zoom out">S</b><b data-k="KeyD" title="rotate">D</b></div><canvas id="view"></canvas><span class="tag"><span id="arrowtip">Arrows drive · </span>drag orbit · wheel zoom · WASD too</span></div>
 <div class="pane" style="background:#c3c7cd;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div style="display:flex;gap:4px;margin:4px"><select id="agent" style="flex:1;min-width:0" title="Agent"></select><select id="llm" style="flex:1;min-width:0" title="AI model"></select><button id="restart" title="Restart the simulation, the agent and the chat">↻</button></div><div id="model" style="margin:0 6px 4px;font-size:12px;color:#333"></div><div id="tele" style="margin:0 4px 4px;padding:2px 6px;border:1px solid #889;border-radius:4px;font-size:12px;line-height:16px;white-space:pre-wrap;overflow:auto;height:64px;flex:none"></div><div id="login" class="lg" style="flex:1"></div><input id="chat" autocomplete="off" placeholder="Write to the robot, Enter to send" style="margin:4px"></div><div id="logout" class="lg" style="border-left:1px solid #848b95"></div></div>
 <script>
 const $=id=>document.getElementById(id);let info=null,st=null,next=0,mapImg=new Image(),view={azimuth:215,elevation:-12,distance:.9};
@@ -58,7 +58,20 @@ $('agent').onchange=()=>{post('/api/agent',{agent:$('agent').value});$('agent').
 $('llm').onchange=()=>{post('/api/model',{model:$('llm').value});$('llm').blur()};   // the agent starts again with that model
 
 $('chat').onkeydown=e=>{if(e.key==='Enter'&&(e.target.value.trim()||manual)){post('/api/chat',{text:e.target.value});e.target.value='';e.target.blur()}};
-function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}
+// The two videos are drawn on canvases, a frame only once it has fully arrived and is decoded: a late frame leaves the
+// last picture on screen. (An <img> showing the stream could blink white.)
+async function video(key){const c=$(key),g=c.getContext('2d');let base=SP;
+ for(;;){try{const rd=(await fetch(base+'/stream/'+key,{cache:'no-store'})).body.getReader();let buf=new Uint8Array(0);
+   for(;;){const{done,value}=await rd.read();if(done)break;
+    const b=new Uint8Array(buf.length+value.length);b.set(buf);b.set(value,buf.length);buf=b;let jpg=null;
+    for(;;){let i=0;while(i+3<buf.length&&!(buf[i]===13&&buf[i+1]===10&&buf[i+2]===13&&buf[i+3]===10))i++;   // end of a part's header
+     const m=/Content-Length: (\d+)/.exec(new TextDecoder().decode(buf.subarray(0,i))),end=m?i+4+ +m[1]:Infinity;
+     if(buf.length<end)break;jpg=buf.slice(i+4,end);buf=buf.slice(end)}          // behind: only the newest is drawn
+    if(!jpg)continue;const im=await createImageBitmap(new Blob([jpg],{type:'image/jpeg'}));
+    if(c.width!==im.width||c.height!==im.height){c.width=im.width;c.height=im.height}g.drawImage(im,0,0);im.close()}}
+  catch(e){base=''}                       // the video port refused (an older server): take it from the page's own
+  await new Promise(r=>setTimeout(r,500))}}
+function startStreams(){video('view');video('cam')}
 startStreams();
 let lastInfo=null,run=null,lastLine={};
 async function poll(){try{let r=await (await fetch('/api/state?since='+next)).json();

@@ -275,6 +275,9 @@ def make_handler(node: Web):
         def mjpeg(self, key):
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
+            origin = self.headers.get("Origin") or ""      # the page reads the video from the other port
+            if re.fullmatch(r"http://(localhost|127\.0\.0\.1):\d+", origin):
+                self.send_header("Access-Control-Allow-Origin", origin)
             self.end_headers()
             last = None
             try:

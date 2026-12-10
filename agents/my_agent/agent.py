@@ -16,9 +16,6 @@ from arena.llm import think
 #   move("right", 1), turn("left", 45), say("I am there")
 # think() returns them as a list and self.do() runs them in that order, each after the one before.
 
-# words for the way the robot faces: a small model handles them better than degrees
-WAYS = ["right", "up-right", "up", "up-left", "left", "down-left", "down", "down-right"]
-
 RULES = """You are a small robot. A human chats with you and sometimes asks you to drive.
 Picture 1 is your camera.
 Picture 2 is your map: white = walls, red = you.
@@ -37,16 +34,16 @@ class Agent(StepAgent):
     def step(self, robot):  # runs when the robot stands still and has a fresh photo
         self.memory += self.events  # what happened since the last step: messages, commands, failures
         memory = "\n".join(self.memory[-30:])
-        facing = WAYS[round(robot.pose[2] / (math.pi / 4)) % 8]     # pose[2] is the ROS yaw, radians
+        # robot.pose is (x, y, yaw) as in ROS 2: yaw 0 = +x (right on the map), counter-clockwise; convert as you like
         # fixed instructions first, then the values of this moment after "NOW"
         question = RULES + f"""
 NOW
 position: ({round(robot.pose[0])}, {round(robot.pose[1])})
-facing: {facing} on the map
+direction: {round(math.degrees(robot.pose[2]))} degrees (0 = right on the map, 90 = up)
 free ahead: {robot.front_m} m{f' (bumped from {robot.bumped})' if robot.bumped else ''}
 memory, oldest first:
 {memory}"""
         calls, usage = think(question, robot.rgb, robot.map, tools=TOOLS)
         if calls and calls[0][1].get("saw"):                       # remember what was where
-            self.memory.append(f"OLD view, not picture 1, facing {facing}: {calls[0][1]['saw']}")
+            self.memory.append(f"OLD view, not picture 1, facing {round(math.degrees(robot.pose[2]))} degrees: {calls[0][1]['saw']}")
         return self.do(calls, usage)

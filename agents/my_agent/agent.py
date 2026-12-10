@@ -11,7 +11,7 @@ from arena.llm import think
 #   photo_click(u, v)    drive to a point seen in the camera photo; u, v from 0 to 1000
 #   map_click(u, v)      drive to a point on the map picture; u, v from 0 to 1000
 #   say(text)            stop and tell the human: an answer, a report or a question
-# Every command also has saw: the AI says what is in the photo; it is shown to the human; remember it yourself.
+# Every command also has saw: the AI says what is in the photo; it is shown to the human.
 # Several movements together: the AI simply calls several tools in ONE answer, for example
 #   move("right", 1), turn("left", 45), say("I am there")
 # think() returns them as a list and self.do() runs them in that order, each after the one before.
@@ -21,6 +21,7 @@ Picture 1 is your camera.
 Picture 2 is your map: white = walls, red = you.
 In every tool, "saw" is a few words on what picture 1 shows NOW, not what you saw before.
 If the human only greets you or asks a question, do NOT move: only call say with your reply.
+Do what the last "human:" line of your memory asks.
 Move only if the human asked you to move or to find something. Never repeat commands that are carried out.
 Call all the tools you need, in order. After move or turn always add say in the same answer.
 """
@@ -28,24 +29,18 @@ Call all the tools you need, in order. After move or turn always add say in the 
 
 class Agent(StepAgent):
     def reset(self, info):
-        self.memory = []            # remembering is YOUR job: plain Python, keep what you need
-        self.places = []
+        self.memory = []            # remembering is YOUR job: places, objects, whatever helps
 
     def step(self, robot):  # runs when the robot stands still and has a fresh photo
-        here = (round(robot.pose[0]), round(robot.pose[1]))
         self.memory += self.events  # what happened since the last step: messages, commands, failures
-        memory = "\n".join(self.memory[-12:])
+        memory = "\n".join(self.memory[-30:])
         # fixed instructions first, then the values of this moment after "NOW"
         question = RULES + f"""
 NOW
-position: {here}
+position: ({round(robot.pose[0])}, {round(robot.pose[1])})
 direction: {round(math.degrees(robot.pose[2]))} degrees (0 = right on the map, 90 = up)
-free ahead: {robot.front_m} m
-places before: {self.places[-8:]}
+free ahead: {robot.front_m} m{f' (bumped from {robot.bumped})' if robot.bumped else ''}
 memory, oldest first:
-{memory}
-the human told you: {self.goal!r}"""
-        self.places.append(here)
+{memory}"""
         calls, usage = think(question, robot.rgb, robot.map, tools=TOOLS)
-        self.memory += [f"you saw: {args['saw']}" for name, args in calls[:1] if args.get("saw")]
         return self.do(calls, usage)

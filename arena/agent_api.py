@@ -53,6 +53,7 @@ class Observation:
     time: float                    # simulated seconds since start
     rgb: Optional[np.ndarray]      # camera HxWx3 uint8, only on the tick after Action(look=True); else None
     collided: bool                 # bump sensor: touching something other than the floor
+    bumped: str = ""               # "front" or "back" while the robot is still where it bumped, else ""
     task: str = ""                 # current natural-language task ("find the red chair", ...)
     pose: Optional[Tuple[float, float, float]] = None    # x, y (m), yaw (rad) in the map frame
     nav: Dict[str, Any] = field(default_factory=dict)    # go_to / turn status: state, target, remaining_m, text
@@ -157,7 +158,7 @@ class StepAgent(BaseAgent):
             if self.goal:
                 self._note(f"human: {self.goal}")
         if robot.human:
-            self._short = ""
+            self._short, self._sent = "", None            # nothing of the old request is still running
             text = robot.human[-1]["text"]
             self._note(f"human: {text}")
             self.goal, self._queue = "" if text.lower().startswith("stop") else text, []
@@ -171,7 +172,8 @@ class StepAgent(BaseAgent):
             self._give_up("that point of the photo is not a place to drive to")
         moving = robot.motion.get("state") in ("driving", "turning", "moving")
         if moving and bumped:
-            self._give_up("bumped into something and stopped")
+            self._queue = []                                    # the web page already says "bumped"
+            self._note("failed: bumped into something and stopped")
             return Action(cancel=True)
         if moving and robot.path and math.dist(robot.pose[:2], robot.path[-1]) < 0.3:
             return Action(cancel=True)                          # close enough

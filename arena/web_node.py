@@ -61,10 +61,14 @@ class Web(Node):
         s = json.loads(m.data)
         with self.lock:
             hit = bool(s.get("collided"))
-            self.bumps += int(hit and not getattr(self, "_hit", False))     # count each new contact once
+            new_hit = hit and not getattr(self, "_hit", False)              # count each new contact once
+            self.bumps += int(new_hit)
             self._hit = hit
             s["bumps"] = self.bumps
+            before = (self.state or {}).get("bumped")
             self.state = s
+        if s.get("bumped") and not before:    # the bump sensor, for the human: one line per bump
+            self.add("fail", "bumped into something" + (f" (from {s['bumped']})" if s.get("bumped") else ""))
 
     def add(self, kind, text):
         with self.lock:
@@ -114,20 +118,16 @@ class Web(Node):
         threading.Thread(target=self._read, args=(p, tag), daemon=True).start()
         return p
 
-    rules = now = ""                 # of the agent's last question to the AI
+    now = ""                         # of the agent's last question to the AI
 
     def _read(self, p, tag):
         for line in p.stdout:
             line = "".join(c for c in line if c.isprintable()).rstrip()
             if line.startswith("PROMPT "):               # what the agent asks the AI
-                rules, _, self.now = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))   # "now": panel on top
-                if rules and rules != self.rules:        # the fixed part is shown once
-                    self.rules = rules
-                    self.add("rules", rules)
+                now = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))[2]   # "now": panel on top; the
+                self.now = now.split(chr(10) + "memory")[0]     # instructions are not shown, memory is in the chat
                 continue
-            if line.startswith("[INFO]"):                # a new agent process
-                self.rules = ""
-            if line and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
+            if line and not line.endswith(" ready") and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
                 line = re.sub(r"^\[(INFO|WARN)\] \[[\d.]+\] \[\w+\]: ", "", line)    # ROS log prefix
                 line = re.sub(r"^Arena running, output -> .*", "Arena running", line)
                 said = re.match(r"(?:\[robot\] )?(sees|failed|shortened|says|tool):", line)

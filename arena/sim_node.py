@@ -145,6 +145,7 @@ class SimNode(Node):
         self.finished = False
         self.still_ticks = 0
         self.bump = False
+        self.bumped, self.bump_pose, self.hit_side = "", None, ""   # "front" / "back" until the robot has left that spot
         self.collisions = 0
         self.distance, self.last_xy = 0.0, None
         self.reports, self.human_log = [], []
@@ -358,7 +359,8 @@ class SimNode(Node):
                 d.qpos[3:6] = self.shake_q
                 d.qvel[3:self.rover_nv] = 0.0
             if k % 5 == 0 and not self.bump:
-                self.bump = self.touching()
+                side = self.bump_side()
+                self.bump, self.hit_side = bool(side), side or self.hit_side
         self.sim_time += n * self.dt
         self.spin_wheels(n * self.dt)
         self.roll_balls(n * self.dt)
@@ -424,13 +426,25 @@ class SimNode(Node):
         self.shake_q = [0.0006 * s * n1, 0.004 * s * n2, 0.005 * s * n3]
         q[3:6] = self.shake_q
 
-    def touching(self) -> bool:
+    def latch_bump(self, pose) -> str:
+        """The bump sensor, remembered while the robot is still where it bumped (it stops there to think)."""
+        if self.bump:
+            self.bumped, self.bump_pose = self.hit_side, pose
+        elif self.bumped and (math.dist(pose[:2], self.bump_pose[:2]) > 0.1
+                              or abs(math.remainder(pose[2] - self.bump_pose[2], math.tau)) > 0.35):
+            self.bumped = ""
+        return self.bumped
+
+    def bump_side(self) -> str:
+        """Which end of the robot touches something: "front", "back" or "" (nothing)."""
         d, rg = self.data, self.rover_geoms
+        x, y, yaw = self.pose()
         for i in range(d.ncon):
             c = d.contact[i]
             if c.dist < 0.0 and (c.geom1 in rg or c.geom2 in rg):
-                return True
-        return False
+                ahead = (c.pos[0] - x) * math.cos(yaw) + (c.pos[1] - y) * math.sin(yaw)
+                return "front" if ahead >= 0 else "back"
+        return ""
 
     def front_m(self) -> float:
         x, y, yaw = self.pose()
@@ -643,7 +657,7 @@ class SimNode(Node):
         v_ang = float(self.data.qvel[2])
         motion = self.motion(v_lin, v_ang, front)
         state = {"step": self.step_i, "time": round(self.sim_time, 3), "pose": [round(p, 4) for p in pose],
-                 "motion": motion, "front_m": front, "collided": self.bump, "task": self.task,
+                 "motion": motion, "front_m": front, "collided": self.bump, "bumped": self.latch_bump(pose), "task": self.task,
                  "nav": self.nav.status(), "human": human,
                  "pixels": pixels, "photo_t": self.photo_t if photo else None,
                  "look": {"ready_in_s": math.ceil(max(0.0, self.look_ready_at - self.sim_time - 1e-6) * 100) / 100,

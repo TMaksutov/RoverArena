@@ -103,7 +103,7 @@ class AgentNode(Node):
             self.deliver(s, None)
 
     def deliver(self, s, rgb):
-        o = Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]),
+        o = Observation(step=s["step"], time=s["time"], rgb=rgb, collided=bool(s["collided"]), bumped=s.get("bumped", ""),
                         task=s.get("task", ""), pose=tuple(s["pose"]), nav=s.get("nav") or {},
                         front_m=s.get("front_m"), motion=s.get("motion") or {},
                         pixels=s.get("pixels") or [],

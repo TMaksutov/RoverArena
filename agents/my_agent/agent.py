@@ -43,4 +43,6 @@ free ahead: {robot.front_m} m{f' (bumped from {robot.bumped})' if robot.bumped e
 memory, oldest first:
 {memory}"""
         calls, usage = think(question, robot.rgb, robot.map, tools=TOOLS)
+        if calls and calls[0][1].get("saw"):                       # remember what was where
+            self.memory.append(f"OLD view, not picture 1, facing {round(math.degrees(robot.pose[2]))} degrees: {calls[0][1]['saw']}")
         return self.do(calls, usage)

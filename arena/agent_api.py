@@ -124,7 +124,7 @@ class StepAgent(BaseAgent):
         self.goal = None            # what the human wants; None = not read yet, "" = nothing to do
         self.events = []            # tool results and human messages since the last step()
         self._queue = []            # commands still to run
-        self._short = ""
+        self._short = self._saw = ""
         self._sent, self._bumped, self._sizes = None, False, {}
 
     def step(self, robot: Observation) -> Action:  # pragma: no cover - abstract
@@ -138,8 +138,7 @@ class StepAgent(BaseAgent):
             said = str(args.pop("saw", ""))[:200]           # every command also says what is in the photo
             saw = saw or said
             self._queue.append((name, args))
-        if saw:
-            print(f"sees: {saw}", flush=True)
+        self._saw = saw
         return Action(usage=usage)
 
     def _note(self, line: str) -> None:
@@ -184,6 +183,9 @@ class StepAgent(BaseAgent):
             self._queue = []                                    # the sim already logged why
             self._note(f"failed: {robot.nav.get('text', 'the way is blocked')}")
         if self._queue:
+            if self._saw:
+                print(f"sees: {self._saw}", flush=True)
+                self._saw = ""
             self._sent = robot.time
             return self._command(robot, *self._queue.pop(0))
         if self._sent is not None:                              # tell the AI, so it does not do it twice

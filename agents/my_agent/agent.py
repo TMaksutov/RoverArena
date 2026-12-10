@@ -33,13 +33,15 @@ class Agent(StepAgent):
     def step(self, robot):  # runs when the robot stands still and has a fresh photo
         here = (round(robot.pose[0]), round(robot.pose[1]))
         self.memory += self.events  # what happened since the last step: messages, commands, failures
+        memory = "\n".join(self.memory[-12:])
         # fixed instructions first, then the values of this moment after "NOW"
         question = RULES + f"""
 NOW
 position: {here}
 free ahead: {robot.front_m} m
 places before: {self.places[-8:]}
-memory, oldest first: {self.memory[-12:]}
+memory, oldest first:
+{memory}
 the human told you: {self.goal!r}"""
         self.places.append(here)
         calls, usage = think(question, robot.rgb, robot.map, tools=TOOLS)

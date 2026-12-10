@@ -101,7 +101,7 @@ class Web(Node):
         self.agent = agent if agent in agents() else ""
         self.pub_ui.publish(String(data=json.dumps({"halt": "quiet"})))   # drop what the old agent was driving
         with self.lock:                       # a switch starts clean: new agent process (empty memory), empty log
-            self.events = []
+            self.events, self.now = [], ""
             self.run_id += 1                  # tells the page to wipe both columns
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
@@ -114,13 +114,13 @@ class Web(Node):
         threading.Thread(target=self._read, args=(p, tag), daemon=True).start()
         return p
 
-    rules = ""
+    rules = now = ""                 # of the agent's last question to the AI
 
     def _read(self, p, tag):
         for line in p.stdout:
             line = "".join(c for c in line if c.isprintable()).rstrip()
             if line.startswith("PROMPT "):               # what the agent asks the AI
-                rules = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))[0]   # the values are live on the page
+                rules, _, self.now = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))   # "now": panel on top
                 if rules and rules != self.rules:        # the fixed part is shown once
                     self.rules = rules
                     self.add("rules", rules)
@@ -211,7 +211,7 @@ def make_handler(node: Web):
                 m = re.search(r"since=(\d+)", q)
                 since = int(m.group(1)) if m else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent,
+                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "now": node.now,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")

@@ -43,7 +43,7 @@ $env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\co
 Headless runs (for batches and the future benchmark server):
 
 ```powershell
-$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/my_agent/agent.py --duration 120 --out output/run1
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\run_headless.py --scene build/scenes/office --agent agents/my_agent.py --duration 120 --out output/run1
 ```
 
 Each run writes `summary.json` (distance, collisions, LLM usage, reports) plus per-tick logs.
@@ -59,7 +59,7 @@ of the web page: the arena starts again with the robot at the task's point, faci
 chat box.
 
 ```powershell
-$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\validate.py --agent agents/my_agent/agent.py
+$env:MAMBA_ROOT_PREFIX="C:\n"; tools\micromamba.exe run -p C:\r4 python tools\validate.py --agent agents/my_agent.py
 ```
 
 `--oracle` instead of `--agent` runs a built-in perfect solver: after changing the scene, the tasks or the robot it
@@ -70,7 +70,7 @@ must still pass all 100. It does not use the AI.
 | Path | What |
 |---|---|
 | `arena/sim_node.py` | MuJoCo simulation node, real time; its docstring lists the ROS interface |
-| `arena/agent_node.py`, `arena/agent_api.py` | run `agents/<name>/agent.py` (`act(obs) -> Action`) as a ROS node |
+| `arena/agent_node.py`, `arena/agent_api.py` | run `agents/<name>.py` (`act(obs) -> Action`) as a ROS node |
 | `arena/web_node.py`, `arena/webui.html` | web UI (API on :8080, video streams on :8081) |
 | `arena/navmap.py`, `arena/mapdata.py` | A* `go_to`, map files (ROS map_server format) |
 | `tools/world_to_mjcf.py`, `tools/convert_all.py` | scene sources → MJCF packages in `build/scenes/`; (0, 0) is the bottom-left corner of each map (`tools/rezero.py`) |

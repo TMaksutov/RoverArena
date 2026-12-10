@@ -6,7 +6,7 @@
   poll /api/state 10 Hz   ◀── JSON ──  /arena/state /arena/info                      ◀──  control tick 10 Hz
   <img> MJPEG x2          ◀── JPEG ──  /arena/live/view /arena/live/camera           ◀──  live pictures 30 Hz
                                                                                          ▲          │
-                                       agent_node (agents/<x>/agent.py)   /arena/action  │          │ /arena/state
+                                       agent_node (agents/<x>.py)         /arena/action  │          │ /arena/state
                                        act(obs) in a worker thread  ─────────────────────┘ ◀────────┘ /camera/*
 ```
 

@@ -12,7 +12,7 @@ You submit **one Python file** with a class `Agent(StepAgent)` or `Agent(BaseAge
 - Ask the AI only with `think()` from `arena.llm`. There is no other internet access.
 - No containers, no ROS knowledge needed: the server runs your file.
 
-Check your file before you send it: `python tools/check_agent.py agents/<name>/agent.py`.
+Check your file before you send it: `python tools/check_agent.py agents/<name>.py`.
 
 For organisers: the check only reads the imports. It does not stop harmful code, so the server must run each
 submission isolated (a container with no internet except the AI calls, without `.env` or the scene files
@@ -76,7 +76,7 @@ crashes the run.
 The agent has what the human has on the web page: `obs.map` is the same map picture, `obs.path` the green path,
 and `Action(map_click=[u, v])` clicks on that picture to drive there.
 
-The map picture for your AI is yours to improve, all inside `agent.py`. The floor plan comes with `reset`, the
+The map picture for your AI is yours to improve, all inside your agent file. The floor plan comes with `reset`, the
 rest with every step; `map_click` takes metres, so any picture works if its grid is right:
 
 ```python
@@ -123,7 +123,8 @@ Everything an agent can do and sense:
 
 ## The example agents and the AI
 
-Template: `agents/my_agent/agent.py`, a `StepAgent` with five tools. Copy the folder to make your own.
+Template: `agents/my_agent.py`, a `StepAgent` with five tools. Copy the file to make your own: every `.py` file in
+`agents/` appears in the web page's agent menu.
 
 The AI is asked with standard LLM tool calling:
 
@@ -147,9 +148,9 @@ fields as `Action`) or `/cmd_vel`. Topic details are in the docstring of `arena/
 ## Testing
 
 - In the web UI (`start.bat`): pick the scene and the agent, then Start. Chat in the box under the left log.
-- Headless: `python tools/run_headless.py --scene build/scenes/office --agent agents/<name>/agent.py --duration 120`
+- Headless: `python tools/run_headless.py --scene build/scenes/office --agent agents/<name>.py --duration 120`
   (add `--fast`: quicker than real time, and the world stands still while your agent thinks)
   writes `output/<run>/summary.json` plus `participant/log.jsonl` (each tick) and `tools.jsonl` (each command).
-- Score: `python tools/validate.py --agent agents/<name>/agent.py` runs the 100 tasks of `tests/tasks.py` in the
+- Score: `python tools/validate.py --agent agents/<name>.py` runs the 100 tasks of `tests/tasks.py` in the
   long house and prints PASS or FAIL with the reason (`--only 1-10`, `--kind find`; logs in `output/validate_<name>/`).
   [tests/questions.md](../tests/questions.md) lists the tasks. The template passed 51 of 100 (Qwen3.5-4B Q8).

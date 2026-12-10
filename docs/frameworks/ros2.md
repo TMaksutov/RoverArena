@@ -15,7 +15,7 @@ Python module started with `python -m`:
 | Process | Module | Started by |
 |---|---|---|
 | simulator | `arena.sim_node` | web UI Start button, or `tools/run_headless.py` |
-| agent (brain) | `arena.agent_node agents/<x>/agent.py` | same |
+| agent (brain) | `arena.agent_node agents/<x>.py` | same |
 | web UI | `arena.web_node` | `start.bat` |
 
 ## Running commands in the env

@@ -228,7 +228,7 @@ def scenes():
 
 
 def agents():
-    return sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "agents", "*", "agent.py")))
+    return sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "agents", "*.py")))
 
 
 class Server(ThreadingHTTPServer):

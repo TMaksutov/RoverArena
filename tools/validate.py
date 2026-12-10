@@ -2,7 +2,7 @@
 Run the test tasks (tests/tasks.py) and judge each one: PASS or FAIL, with the reason.
 
     python tools/validate.py --oracle                          # every task with a perfect solver: proves they can be passed
-    python tools/validate.py --agent agents/my_agent/agent.py  # score an agent
+    python tools/validate.py --agent agents/my_agent.py  # score an agent
     python tools/validate.py --agent ... --only 1-10,42        # some tasks
     python tools/validate.py --list tests/questions.md         # the tasks as a readable list
 
@@ -275,7 +275,7 @@ def main():
         sys.exit(f"no scene at {SCENE}: build it first (setup.bat)")
     tasks = [t for t in TASKS if (not a.only or t["id"] in numbers(a.only)) and (not a.kind or t["kind"] == a.kind)]
     agent = a.agent and os.path.abspath(a.agent)
-    name = "oracle" if a.oracle else os.path.basename(os.path.dirname(agent))
+    name = "oracle" if a.oracle else os.path.splitext(os.path.basename(agent))[0]
     out = os.path.abspath(a.out or os.path.join(ROOT, "output", "validate_" + name))
     os.makedirs(out, exist_ok=True)
 

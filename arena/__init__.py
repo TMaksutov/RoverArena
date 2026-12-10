@@ -21,3 +21,7 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+
+
+# ROS 2 over UDP only (see fastdds.xml); every arena process imports this before it starts ROS
+_os.environ.setdefault("FASTRTPS_DEFAULT_PROFILES_FILE", _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "fastdds.xml"))

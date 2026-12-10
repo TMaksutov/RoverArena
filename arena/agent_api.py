@@ -115,8 +115,9 @@ class StepAgent(BaseAgent):
     """The easy way: write only step(robot) -> Action, usually "ask the AI, then return self.do(calls, usage)".
 
     step() runs when there is something to decide: the human gave a goal, the robot stands still, all commands are
-    done and there is a fresh photo. This class does the rest: listens to the chat (a message starting with "stop"
-    stops), keeps self.goal, runs the commands one after another, stops on a bump, takes photos.
+    done and there is a fresh photo. A new message also calls it, while the robot keeps driving: an answer with only say
+    lets the trip go on, new commands replace it. This class does the rest: listens to the chat (a message starting
+    with "stop" stops at once), keeps self.goal, runs the commands one after another, stops on a bump, takes photos.
     The commands are TOOLS (above). It remembers nothing for you: self.events is only what happened since your last
     step() (what the human said, the commands that ran, why one failed). Keeping a memory is your agent's job.
     """
@@ -128,6 +129,7 @@ class StepAgent(BaseAgent):
         self._queue = []            # commands still to run
         self._short = self._saw = ""
         self._sent, self._bumped, self._sizes = None, False, {}
+        self._ask, self._before = False, None    # a new message waits for the AI; the goal before it
 
     def step(self, robot: Observation) -> Action:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -159,11 +161,15 @@ class StepAgent(BaseAgent):
             if self.goal:
                 self._note(f"human: {self.goal}")
         if robot.human:
-            self._short, self._sent = "", None            # nothing of the old request is still running
             text = robot.human[-1]["text"]
+            self._short = ""
             self._note(f"human: {text}")
-            self.goal, self._queue = "" if text.lower().startswith("stop") else text, []
-            return Action(cancel=True)
+            if text.lower().startswith("stop"):
+                self.goal, self._queue, self._sent, self._ask = "", [], None, False
+                return Action(cancel=True)
+            if not self._ask:
+                self._before = self.goal
+            self.goal, self._ask = text, True             # keep driving until the AI has read it
         if not self.goal:
             return Action()
         if robot.pixels:                                        # the answer to photo_click: drive there
@@ -178,6 +184,10 @@ class StepAgent(BaseAgent):
             return Action(cancel=True)
         if moving and robot.path and math.dist(robot.pose[:2], robot.path[-1]) < 0.3:
             return Action(cancel=True)                          # close enough
+        if self._ask:
+            if robot.rgb is None:
+                return Action(look=robot.look.get("ready_in_s") == 0)
+            return self._answer(robot, moving)
         if moving or (self._sent is not None and robot.time - self._sent < 0.5):   # let the command start
             return Action()
         if self._sent is not None and robot.nav.get("state") == "blocked":
@@ -198,6 +208,28 @@ class StepAgent(BaseAgent):
             return Action(look=robot.look.get("ready_in_s") == 0)
         self._size = robot.rgb.shape
         return self.step(robot)
+
+    def _answer(self, robot: Observation, moving: bool) -> Action:
+        """Ask the AI about a new message. Only say: tell it and go on with the trip; other commands: new trip."""
+        self._ask = False
+        queue, sent = self._queue, self._sent
+        busy = moving or bool(queue)
+        if busy:
+            self._note("(you are still driving. If the human only asked something, call only say: the trip goes on. "
+                       "New commands replace the trip.)")
+        self._size = robot.rgb.shape
+        action = self.step(robot)
+        if not busy or self._queue is queue:                    # (a step that does not use self.do decides itself)
+            return action
+        if all(name == "say" for name, _ in self._queue):
+            for _, args in self._queue[:1]:
+                text = str(args.get("text") or "OK")
+                print(f"[robot] says: {text}", flush=True)      # to the chat, without ending the task
+                self._note(f"you: said {text!r} and went on")
+            self.goal, self._queue, self._sent = self._before, queue, sent
+        else:
+            action.cancel = True                                # stop the old trip, then the new commands run
+        return action
 
     def _command(self, robot: Observation, name: str, args: dict) -> Action:
         self._note(f"you: {name} {args}")     # only what was really started

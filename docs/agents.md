@@ -23,6 +23,8 @@ readable by the agent). That server is not built yet.
 Write only `step(robot)`. It runs when there is something to decide: the human gave a goal, the robot stands still,
 all commands are done and there is a fresh photo. `StepAgent` listens to the chat (a message starting with "stop"
 stops), keeps `self.goal`, runs the commands one after another, stops on a bump and takes photos.
+A new message during a trip also calls `step()`, while the robot keeps driving: an answer with only `say` is told
+to the human and the trip goes on; any other command replaces the trip.
 It remembers nothing for you: `self.events` holds only what happened since your last `step()` (human messages,
 commands that ran, why one failed). Memory is your agent's job.
 

@@ -27,7 +27,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
-from arena.llm import LOCAL_URL, MODEL, is_local
+from arena.llm import LOCAL_MODEL, LOCAL_URL, MODEL, is_local
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webui.html")
@@ -40,7 +40,7 @@ def models() -> dict:
     local = {}                                   # with the size of the file on disk, in GB
     for f in sorted(files, reverse=True):
         quant = os.path.basename(f)[len("Qwen3.5-4B-"):-5]
-        local[quant] = f"Local 4B {quant}, {os.path.getsize(f) / 1e9:.1f} GB"
+        local[quant] = f"{LOCAL_MODEL} {quant}, {os.path.getsize(f) / 1e9:.1f} GB"
     return {**local, "openrouter": "OpenRouter " + MODEL.split("/")[-1]}
 
 

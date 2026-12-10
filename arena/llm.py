@@ -1,7 +1,7 @@
-"""think(question, picture, ...) -> (answer, usage). The one way an agent asks the AI.
+"""think(question, picture, ..., tools=[...]) -> (tool name, arguments, usage). The one way an agent asks the AI.
 
-The only choice is thinking on or off. The model and its settings are the arena's.
-The key is read from .env (OPENROUTER_API_KEY=...). The answer is always JSON text.
+Standard LLM tool calling (OpenAI-style API, through OpenRouter). The only setting is thinking on or off;
+the model is the arena's. The key is read from .env (OPENROUTER_API_KEY=...).
 """
 import base64
 import io
@@ -12,28 +12,37 @@ import urllib.request
 
 from PIL import Image
 
-MODEL = "mistralai/ministral-3b-2512"
+MODEL = "qwen/qwen3.5-9b"
 
 
-def think(question: str, *pictures, thinking: bool = False):
+def tool(name: str, description: str, **arguments):
+    """A command the AI may call, e.g. tool("turn", "turn left or right", degrees="number")."""
+    return {"type": "function", "function": {"name": name, "description": description, "parameters": {
+        "type": "object", "properties": {key: {"type": kind} for key, kind in arguments.items()},
+        "required": list(arguments)}}}
+
+
+def think(question: str, *pictures, tools: list, thinking: bool = False):
     content = [{"type": "text", "text": question}]
     for picture in pictures:
         jpg = io.BytesIO()
         Image.fromarray(picture).save(jpg, format="JPEG")
         url = "data:image/jpeg;base64," + base64.b64encode(jpg.getvalue()).decode()
         content.append({"type": "image_url", "image_url": {"url": url}})
-    body = {"model": MODEL, "temperature": 0.2, "response_format": {"type": "json_object"},
-            "reasoning": {"enabled": thinking}, "max_tokens": 2000 if thinking else 100,   # thoughts use tokens too
+    body = {"model": MODEL, "temperature": 0.2, "tools": tools, "tool_choice": "required",
+            "reasoning": {"enabled": thinking}, "max_tokens": 2000 if thinking else 200,   # thoughts use tokens too
             "messages": [{"role": "user", "content": content}]}
     headers = {"Content-Type": "application/json",
                "Authorization": "Bearer " + os.environ.get("OPENROUTER_API_KEY", "")}
     start = time.time()
+    usage = None
     try:
         request = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
                                          json.dumps(body).encode(), headers)
-        reply = json.load(urllib.request.urlopen(request, timeout=60 if thinking else 15))
-        answer = reply["choices"][0]["message"]["content"] or ""
-    except Exception as error:          # no key or no internet: say why, the robot just waits
+        reply = json.load(urllib.request.urlopen(request, timeout=60 if thinking else 20))
+        usage = {"model": MODEL, "latency_s": time.time() - start, **reply.get("usage", {})}
+        call = reply["choices"][0]["message"]["tool_calls"][0]["function"]
+        return call["name"], json.loads(call["arguments"] or "{}"), usage
+    except Exception as error:          # no key, no internet or no tool call: say why, the robot just waits
         print("AI error:", error)
-        return "", None
-    return answer, {"model": MODEL, "latency_s": time.time() - start, **reply.get("usage", {})}
+        return None, {}, usage

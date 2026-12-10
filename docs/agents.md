@@ -4,9 +4,21 @@ An agent sees what a real robot would see: the camera on request, the bump senso
 map (once), the task and the human's chat messages. It never sees ground truth: object positions, the web
 map's blue lidar points or scores.
 
-## Option A: `act(obs) -> Action` (simplest)
+## Submitting: one file
 
-Make `agents/<name>/agent.py` with a `create_agent(config)` function or a class `Agent(BaseAgent)`:
+You submit **one Python file** with a class `Agent(BaseAgent)`. Rules:
+
+- Imports: the Python standard library, `numpy`, `PIL`, `arena.agent_api` and `arena.llm`. Nothing else.
+- Ask the AI only with `think()` from `arena.llm`. There is no other internet access.
+- No containers, no ROS knowledge needed: the server runs your file.
+
+Check your file before you send it: `python tools/check_agent.py agents/<name>/agent.py`.
+
+For organisers: the check only reads the imports. It does not stop harmful code, so the server must run each
+submission isolated (a container with no internet except the AI calls, without `.env` or the scene files
+readable by the agent). That server is not built yet.
+
+## The interface: `act(obs) -> Action`
 
 ```python
 from arena.agent_api import Action, BaseAgent
@@ -62,14 +74,24 @@ Everything an agent can do and sense:
   AT THE START  info: a folder for your memory, camera size, speed limits, the map files
 ```
 
-Template: `agents/my_agent/agent.py`, the only agent. It uses every command, sensor and start-up value at least
-once (see the list above), keeps a short memory, asks an AI with `think(question, photo, map, thinking=False)` from `arena/llm.py` and
-does what it answers (a JSON command such as `{"turn": 45}`). Thinking on or off is the only AI setting. Copy the
-folder to make your own. If you add a field to `arena/agent_api.py`, use it in the template too.
+## The example agent and the AI
 
-The key is read from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.
+Template: `agents/my_agent/agent.py`. It uses every command, sensor and start-up value at least once (see the
+list above). Copy the folder to make your own. If you add a field to `arena/agent_api.py`, use it there too.
 
-## Option B: any ROS 2 node
+The AI is asked with standard LLM tool calling:
+
+```python
+from arena.llm import think, tool
+
+TOOLS = [tool("turn_left", "turn left", degrees="number"), tool("finish", "you are done")]
+name, args, usage = think("turn to the door", obs.rgb, tools=TOOLS, thinking=False)
+```
+
+You choose the tools and the question. Thinking on or off is the only AI setting: the model is the same for
+everyone (thinking is much slower). The key is read from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.
+
+## Other ROS 2 nodes (local experiments, not accepted as a submission)
 
 Subscribe to `/arena/info`, `/arena/state` and `/camera/*`, and publish `/arena/action` (JSON with the same
 fields as `Action`) or `/cmd_vel`. Topic details are in the docstring of `arena/sim_node.py` and in

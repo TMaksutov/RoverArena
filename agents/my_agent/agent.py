@@ -2,18 +2,25 @@
 YOUR FIRST ROBOT AGENT: LISTEN -> LOOK -> THINK (ask an AI) -> ACT.  Type a goal in the chat, e.g.  find the sofa
 All commands and sensors are listed in docs/agents.md.
 """
-import json
 import math
 
 from arena.agent_api import Action, BaseAgent
-from arena.llm import think
+from arena.llm import think, tool
 
-ALLOWED = {"move", "turn", "map_click", "pixel_to_map", "finish", "report"}   # what the AI may command
+TOOLS = [  # what the AI may do
+    tool("move", "drive straight; meters, negative is back", meters="number"),
+    tool("turn_left", "turn left", degrees="number"),
+    tool("turn_right", "turn right", degrees="number"),
+    tool("pixel_to_map", "you see the goal in picture 1: drive there; u, v from 0 to 1000", u="integer", v="integer"),
+    tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", u="integer", v="integer"),
+    tool("say", "the human is only talking, like hi: answer them", text="string"),
+    tool("finish", "you did what the human told you"),
+]
 
 
 class Agent(BaseAgent):
     goal = None                  # what the human wants
-    memory = ""                  # my last answers
+    memory = ""                  # my last actions
 
     def reset(self, info):       # runs once, at the start
         self.info = info
@@ -48,28 +55,35 @@ class Agent(BaseAgent):
         # 3. THINK
         middle = robot.depth[robot.depth.shape[0] // 2, robot.depth.shape[1] // 2]
         question = f"""You drive a small robot. A human told you: "{self.goal}"
-Picture 1 is your camera ({robot.rgb.shape[1]}x{robot.rgb.shape[0]}). Picture 2 is your map ({robot.map.shape[1]}x{robot.map.shape[0]}): white = walls, red = you.
+Picture 1 is your camera. Picture 2 is your map: white = walls, red = you.
 Free space ahead {robot.front_m} m, middle of the photo {middle:.1f} m away. Time {robot.time:.0f} s.
 Pose {robot.pose}, last drive: {robot.nav["text"]}, things near: {len(robot.objects)}, places visited: {len(robot.visited)}, seen: {len(robot.seen)}.
-Your last answers: {self.memory[-120:]}
-Answer with ONE JSON command:
-{{"move": 0.7}} drive forward, metres (negative: back)
-{{"turn": 45}} turn, degrees (positive: left)
-{{"pixel_to_map": [[u, v]]}} you see the goal at this pixel of picture 1
-{{"map_click": [u, v]}} drive to this pixel of picture 2
-{{"finish": true}} you did what the human told you
-{{"report": {{"say": "..."}}}} the human is only talking, like hi: answer them"""
-        answer, usage = think(question, robot.rgb, robot.map, thinking=False)
-        print(f"step {robot.step}, AI says: {answer}")
-        self.memory += answer + " "
+You already did: {self.memory[-120:] or "nothing"}
+If that already does what the human told you (one turn or move may be enough), call finish.
+Call one tool."""
+        name, args, usage = think(question, robot.rgb, robot.map, tools=TOOLS, thinking=False)
+        print(f"step {robot.step}, AI calls {name} {args}")
+        self.memory += f"{name} {args} "
 
         # 4. ACT
         try:
-            command = {name: value for name, value in json.loads(answer).items() if name in ALLOWED}
-            if command.get("move", 0) > 0 and robot.front_m < 0.8:      # never trust the AI blindly
-                command = {"turn": 45}
-        except (ValueError, TypeError, AttributeError):                 # not a command: do nothing
-            return Action(usage=usage)
-        if "finish" in command or "report" in command:
-            self.goal = ""
-        return Action(usage=usage, **command)
+            if name in ("say", "finish"):
+                self.goal = ""
+                if name == "finish":
+                    return Action(finish=True, usage=usage)
+                return Action(report={"say": args["text"]}, usage=usage)
+            if name in ("turn_left", "turn_right"):                     # for the robot + is left
+                return Action(turn=abs(float(args["degrees"])) * (1 if name == "turn_left" else -1), usage=usage)
+            if name == "move":
+                if float(args["meters"]) > 0 and robot.front_m < 0.8:   # never trust the AI blindly
+                    return Action(turn=45, usage=usage)
+                return Action(move=float(args["meters"]), usage=usage)
+            if name in ("pixel_to_map", "map_click"):
+                height, width = (robot.rgb if name == "pixel_to_map" else robot.map).shape[:2]
+                spot = [min(float(args["u"]), 999) * width / 1000, min(float(args["v"]), 999) * height / 1000]
+                if name == "pixel_to_map":
+                    return Action(pixel_to_map=[spot], usage=usage)     # photo point -> map place
+                return Action(map_click=spot, usage=usage)              # click on the map, like a human
+        except (KeyError, TypeError, ValueError):                       # strange arguments: do nothing
+            pass
+        return Action(usage=usage)

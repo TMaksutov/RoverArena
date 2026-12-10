@@ -74,7 +74,7 @@ class Pkg:
 
     def material(self, key, rgba, tex_png=None):
         """Material name for a colour or a texture (png path); deduplicated."""
-        k = (key, tuple(round(c, 3) for c in rgba))
+        k = tex_png or tuple(round(c, 3) for c in rgba)     # by looks: the 3D view allows at most 999 materials
         if k in self.mats:
             return self.mats[k]
         name = f"m{len(self.mats)}"

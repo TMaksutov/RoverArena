@@ -123,6 +123,7 @@ class StepAgent(BaseAgent):
         self.goal = None            # what the human wants; None = not read yet, "" = nothing to do
         self.history = ""           # what the human said and what you did, newest last
         self._queue = []            # commands still to run
+        self._short = ""
         self._sent, self._bumped, self._sizes = None, False, {}
 
     def step(self, robot: Observation) -> Action:  # pragma: no cover - abstract
@@ -149,6 +150,7 @@ class StepAgent(BaseAgent):
             if self.goal:
                 self._remember(f"human: {self.goal}")
         if robot.human:
+            self._short = ""
             text = robot.human[-1]["text"]
             self._remember(f"human: {text}")
             self.goal, self._queue = "" if text.lower().startswith("stop") else text, []
@@ -187,7 +189,8 @@ class StepAgent(BaseAgent):
         try:
             if name == "done":
                 self.goal, self._queue = "", []
-                return Action(finish=str(args.get("text") or "done"))
+                text, note, self._short = str(args.get("text") or "done"), self._short, ""
+                return Action(finish=f"{text} (But {note}.)" if note else text)
             if name == "turn":
                 side = {"left": 1, "right": -1}[str(args["side"]).lower()]     # Action.turn: + = left
                 return Action(turn=side * abs(float(args["degrees"])))
@@ -202,6 +205,7 @@ class StepAgent(BaseAgent):
                         self.goal, self._queue = "", []
                         return Action(finish="I cannot move forward, something is in the way.")
                     meters = free
+                    self._short = note           # the answer must not claim the full drive
                 return Action(move=meters)
             if name in ("photo_click", "map_click"):             # u, v from 0 to 1000 -> pixels
                 height, width = self._sizes[name][:2]

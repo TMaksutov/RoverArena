@@ -111,11 +111,22 @@ class Web(Node):
         threading.Thread(target=self._read, args=(p, tag), daemon=True).start()
         return p
 
+    show_prompt = True
+
     def _read(self, p, tag):
         for line in p.stdout:
-            line = line.rstrip()
+            line = "".join(c for c in line if c.isprintable()).rstrip()
+            if line.startswith("PROMPT "):               # what the agent asks the AI: only the first one per message
+                if self.show_prompt:
+                    self.show_prompt = False
+                    self.add("prompt", json.loads(line[7:]))
+                continue
+            if line.startswith("[robot] human:") or line.startswith("[INFO]"):
+                self.show_prompt = True
             if line and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
-                self.add("tool" if "tool @" in line else "sys", line if tag == "sim" else f"[{tag}] {line}")
+                line = re.sub(r"^\[(INFO|WARN)\] \[[\d.]+\] \[\w+\]: ", "", line)    # ROS log prefix
+                line = re.sub(r"^Arena running, output -> .*", "Arena running", line)
+                self.add("tool" if line.startswith("[robot] tool:") else "sys", line if tag == "sim" else f"[{tag}] {line}")
 
     def stop(self):
         self._kill(self.procs)
@@ -220,7 +231,7 @@ def make_handler(node: Web):
                     node.stop()
                 elif node.agent and self.path in ("/api/goto", "/api/halt", "/api/drive"):
                     pass                    # with an agent the human only talks
-                elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human @'
+                elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human:'
                     node.pub_chat.publish(String(data=req["text"].strip()[:1000]))
                 elif self.path == "/api/goto":
                     node.pub_ui.publish(String(data=json.dumps({"goto": [float(req["x"]), float(req["y"])]})))

@@ -23,6 +23,7 @@ def tool(name: str, description: str, **arguments):
 
 
 def think(question: str, *pictures, tools: list, thinking: bool = False):
+    print("PROMPT " + json.dumps(question), flush=True)     # the web page shows it (once per message)
     content = [{"type": "text", "text": question}]
     for picture in pictures:
         jpg = io.BytesIO()

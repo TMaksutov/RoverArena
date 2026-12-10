@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import math
 import os
 import shutil
@@ -75,6 +76,12 @@ def rnd(v):
     if isinstance(v, dict):
         return {k: rnd(x) for k, x in v.items()}
     return v
+
+
+def plain(text):
+    """'turned -90 deg' -> 'turned right 90°', 'moving +0.50 m' -> 'moving 0.50 m' (for the log)."""
+    text = re.sub(r"([+-])(\d+) deg", lambda m: f"{'left' if m[1] == '+' else 'right'} {m[2]}°", str(text))
+    return re.sub(r"(mov\w+) ([+-])", lambda m: m[1] + (" back " if m[2] == "-" else " "), text)
 
 
 class SimNode(Node):
@@ -311,10 +318,20 @@ class SimNode(Node):
                                       default=str) + "\n")
         self.tools_f.flush()
         a = json.dumps(args, default=str) if not isinstance(args, str) else args
-        if name == "finish":                      # show only what the robot says
+        # the log people read: short plain lines (full details are in tools.jsonl)
+        if name == "finish":
             print(f"[robot] says: {args.get('answer', 'done')}", flush=True)
-        elif not (name in ("look", "cancel") and args == ""):   # routine steps: in tools.jsonl only
-            print(f"[robot] tool @ {self.sim_time:.1f}s: {name}({a}) -> {result}", flush=True)
+        elif name == "result":                    # only trouble: success needs no second line
+            if "blocked" in str(result):
+                print(f"[robot] {plain(result)}", flush=True)
+        elif name in ("move", "turn", "go_to") and result != "map click":
+            print(f"[robot] tool: {plain(result)}", flush=True)
+        elif name == "go_to":
+            print(f"[robot] tool: go to {a} (map click)", flush=True)
+        elif name == "cancel" and args:
+            print(f"[robot] tool: {result}", flush=True)
+        elif name not in ("look", "cancel", "pixel_to_map"):    # routine steps are not shown
+            print(f"[robot] tool: {name} {a} {result}".rstrip(), flush=True)
 
     # ------------------------------------------------------------------ robot
     def pose(self):
@@ -620,7 +637,7 @@ class SimNode(Node):
         for t in self.human_inbox:
             if t:
                 human.append({"t": round(self.sim_time, 1), "text": t})
-                print(f"[robot] human @ {self.sim_time:.1f} s: {t}", flush=True)
+                print(f"[robot] human: {t}", flush=True)
         self.human_inbox = []
         self.human_log += human
         v_lin = float(self.data.qvel[0] * math.cos(pose[2]) + self.data.qvel[1] * math.sin(pose[2]))

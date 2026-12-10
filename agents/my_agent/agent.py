@@ -32,6 +32,9 @@ If the human only greets you or asks a question, do NOT move: only call say with
 Do what the last "human:" line of your memory asks.
 Move only if the human asked you to move or to find something. Never repeat commands that are carried out.
 Call all the tools you need, in order; for several rooms or places call map_click several times in one answer, each far from the others. After move or turn always add say in the same answer.
+Examples of one answer (use your own numbers):
+"drive a bit and look left" = move(forward, 1), turn(left, 90), say
+"visit three rooms" = map_click(room 1), map_click(room 2), map_click(room 3), say
 """
 
 

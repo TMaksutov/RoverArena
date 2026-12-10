@@ -26,6 +26,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
+from arena.llm import model_name
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webui.html")
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
@@ -38,7 +40,7 @@ class Web(Node):
         self.jpg = {"view": None, "cam": None}
         self.frame = threading.Condition()           # MJPEG writers wait on it: a new frame goes out at once
         self.events, self.procs, self.run_dir, self.ever, self.run_id, self.bumps = [], [], None, False, 0, 0
-        self.agent = ""
+        self.agent = self.model = ""
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
         self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
@@ -110,6 +112,7 @@ class Web(Node):
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             self.procs.append(self._spawn([sys.executable, "-m", "arena.agent_node", agent], env, "agent"))
+        self.model = model_name() if self.agent else ""
         self.add("sys", f"--- agent: {agent or 'none (sandbox)'}")
 
     def _spawn(self, cmd, env, tag):
@@ -211,7 +214,7 @@ def make_handler(node: Web):
                 m = re.search(r"since=(\d+)", q)
                 since = int(m.group(1)) if m else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "now": node.now,
+                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "model": node.model if node.agent else "", "now": node.now,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")

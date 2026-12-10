@@ -34,7 +34,7 @@ TOOLS = [
                  "by itself and then drives, so do not call turn for it", saw="string", direction="string", meters="number"),
     tool("turn", 'turn on the spot; side is "left" or "right"', saw="string", side="string", degrees="number"),
     tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
-    tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
+    tool("map_click", "drive to a place on picture 2, the map; x, y in metres, read from its grid lines", saw="string", x="number", y="number"),
     tool("say", "talk to the human and stop: answer a greeting or question, say what you did, or ask", saw="string", text="string"),
 ]
 
@@ -194,7 +194,7 @@ class StepAgent(BaseAgent):
             self._note("(all of that is carried out. If it is what the human asked, now only call say)")
         if robot.rgb is None:
             return Action(look=robot.look.get("ready_in_s") == 0)
-        self._sizes = {"photo_click": robot.rgb.shape, "map_click": getattr(robot.map, "shape", None)}
+        self._size = robot.rgb.shape
         return self.step(robot)
 
     def _command(self, robot: Observation, name: str, args: dict) -> Action:
@@ -225,10 +225,12 @@ class StepAgent(BaseAgent):
                     meters = free
                     self._short = note           # the answer must not claim the full drive
                 return Action(move=meters)
-            if name in ("photo_click", "map_click"):             # u, v from 0 to 1000 -> pixels
-                height, width = self._sizes[name][:2]
+            if name == "photo_click":                            # u, v from 0 to 1000 -> pixels
+                height, width = self._size[:2]
                 spot = [min(float(args["u"]), 999) * width / 1000, min(float(args["v"]), 999) * height / 1000]
-                return Action(pixel_to_map=[spot]) if name == "photo_click" else Action(map_click=spot)
+                return Action(pixel_to_map=[spot])
+            if name == "map_click":                              # metres, as the grid on the map says
+                return Action(go_to=[float(args["x"]), float(args["y"])])
         except (KeyError, TypeError, ValueError):                # strange arguments: skip this one
             print(f"failed: strange command {name} {args}", flush=True)
         return Action()

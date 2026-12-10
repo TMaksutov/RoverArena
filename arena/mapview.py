@@ -23,7 +23,7 @@ class MapView:
         """Thin lines with their x and y in metres, like on the web page."""
         pen, font = ImageDraw.Draw(self.base), ImageFont.load_default(14)
         wide, high = self.base.size
-        (x1, y1), step = self.world(wide, 0), 5
+        (x1, y1), step = self.world(wide, 0), 2
         if max(x1 - self.x0, y1 - self.y0) <= 20:
             step = 1
         for x in range(math.ceil(self.x0 / step) * step, int(x1) + 1, step):

@@ -9,7 +9,7 @@ from arena.llm import think
 #   move(direction, meters)  drive forward, back, left or right (for left/right it turns first)
 #   turn(side, degrees)  turn on the spot; side is "left" or "right"
 #   photo_click(u, v)    drive to a point seen in the camera photo; u, v from 0 to 1000
-#   map_click(u, v)      drive to a point on the map picture; u, v from 0 to 1000
+#   map_click(x, y)      drive to a point on the map picture; x, y in metres, as its grid lines say
 #   say(text)            stop and tell the human: an answer, a report or a question
 # Every command also has saw: the AI says what is in the photo; it is shown to the human.
 # Several movements together: the AI simply calls several tools in ONE answer, for example

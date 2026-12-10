@@ -33,7 +33,7 @@ The AI answers with one or **several** tool calls; `return self.do(calls, usage)
 | `move` | direction, meters | forward, back, left or right (for left/right it turns first); shortened to the room there is ahead |
 | `turn` | side, degrees | side is "left" or "right" |
 | `photo_click` | u, v (0–1000) | drive to a point seen in the photo |
-| `map_click` | u, v (0–1000) | drive to a point on the map picture |
+| `map_click` | x, y (metres) | drive to a point on the map, read from its grid lines |
 | `say` | text | stop, tell the human, report the task as finished (a question to the human also ends the task) |
 
 Every tool also has `saw`: what the AI sees in the photo. It is logged; remembering it is up to your agent.

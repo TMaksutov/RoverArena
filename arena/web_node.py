@@ -206,8 +206,9 @@ class Web(Node):
         for line in p.stdout:
             line = "".join(c for c in line if c.isprintable()).rstrip()
             if line.startswith("PROMPT "):               # what the agent asks the AI
-                now = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))[2]   # "now": panel on top; the
-                self.now = now.split(chr(10) + "memory")[0]     # instructions are not shown, memory is in the chat
+                _, sensors, now = json.loads(line[7:]).rpartition(chr(10) + "NOW" + chr(10))     # panel on top: the
+                if sensors:                              # sensor values only; a question without them (instructions
+                    self.now = now.split(chr(10) + "memory")[0]     # only) changes nothing, memory is in the chat
                 continue
             if line and not line.endswith(" ready") and not (tag == "agent" and re.fullmatch(r"[\s.#?^\dA-Z@*+-]{12,}", line)):   # agents print ASCII maps for themselves
                 line = re.sub(r"^\[(INFO|WARN)\] \[[\d.]+\] \[\w+\]: ", "", line)    # ROS log prefix

@@ -63,7 +63,8 @@ Everything an agent can do and sense:
 ```
 
 Template: `agents/my_agent/agent.py`, the only agent. It uses every command, sensor and start-up value at least
-once (see the list above), keeps a memory, calls an AI (OpenRouter) and reads photos. Copy the
+once (see the list above), keeps a short memory, asks an AI with `think(question, photo, map, thinking=False)` from `arena/llm.py` and
+does what it answers (a JSON command such as `{"turn": 45}`). Thinking on or off is the only AI setting. Copy the
 folder to make your own. If you add a field to `arena/agent_api.py`, use it in the template too.
 
 The key is read from `.env` (`OPENROUTER_API_KEY`). Never commit `.env`.

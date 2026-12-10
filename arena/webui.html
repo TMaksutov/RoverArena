@@ -75,8 +75,8 @@ function draw(){const W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==W||cv.hei
   if(st){ctx.lineWidth=1;
    if(st.ui){ctx.strokeStyle='#3d3';ctx.lineWidth=2;ctx.setLineDash([8,6]);ctx.beginPath();st.ui.nav_path.forEach((p,i)=>{const q=P(p[0],p[1]);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();ctx.setLineDash([])}
    ctx.fillStyle='#39f';for(const p of st.scan||[]){const q=P(p[0],p[1]);ctx.fillRect(q[0]-1.5,q[1]-1.5,3,3)}   // lidar hits on movable objects
-   const q=P(st.pose[0],st.pose[1]),k=Math.max(1,16/(0.194/res*s));const L=0.194/res*s*k,Wd=0.168/res*s*k;   // true size, at least 16 px
-   ctx.save();ctx.translate(q[0],q[1]);ctx.rotate(-st.pose[2]);ctx.fillStyle='#f55';ctx.strokeStyle='#222';ctx.lineWidth=1.5;
+   const q=P(st.pose[0],st.pose[1]),k=Math.max(1,8/(0.194/res*s));const L=0.194/res*s*k,Wd=0.168/res*s*k;   // true size, but at least 8 px so it can be seen
+   ctx.save();ctx.translate(q[0],q[1]);ctx.rotate(-st.pose[2]);ctx.fillStyle='#f55';ctx.strokeStyle='#222';ctx.lineWidth=1;
    ctx.fillRect(-L/2,-Wd/2,L,Wd);ctx.strokeRect(-L/2,-Wd/2,L,Wd);
    ctx.beginPath();ctx.moveTo(L*0.4,0);ctx.lineTo(-L*0.3,-Wd*0.32);ctx.lineTo(-L*0.3,Wd*0.32);ctx.closePath();ctx.fillStyle='#fff';ctx.fill();ctx.restore()}}   // direction arrow inside the box
  requestAnimationFrame(draw)}draw();

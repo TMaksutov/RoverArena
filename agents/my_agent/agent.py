@@ -5,12 +5,12 @@ from arena.llm import think
 
 # TOOLS are all the commands the AI can give the robot (already defined in arena/agent_api.py):
 #   move(meters)         drive straight; negative is back
-#   turn(degrees)        turn on the spot; positive is left, negative is right
+#   turn(side, degrees)  turn on the spot; side is "left" or "right"
 #   photo_click(u, v)    drive to a point seen in the camera photo; u, v from 0 to 1000
 #   map_click(u, v)      drive to a point on the map picture; u, v from 0 to 1000
 #   done(text)           stop and tell the human: an answer, a report or a question
 # Several movements together: the AI simply calls several tools in ONE answer, for example
-#   turn(-90), move(1), turn(45), done("I am there")
+#   turn("right", 90), move(1), turn("left", 45), done("I am there")
 # think() returns them as a list and self.do() runs them in that order, each after the one before.
 
 
@@ -33,6 +33,7 @@ TASK
 A human told you: "{self.goal}"
 If the human only greets you or asks a question, do NOT move: only call done with your reply, e.g. "Hi!".
 Move only if the human asked you to move or to find something. Never repeat commands marked (carried out).
+"Go right 1 meter" means: turn right 90, then move 1. "Turn right" means only turn.
 Call all the tools you need, in order. After move or turn always add done in the same answer."""
         self.places.append(here)
         calls, usage = think(question, robot.rgb, robot.map, tools=TOOLS)

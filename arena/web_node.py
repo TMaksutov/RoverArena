@@ -218,6 +218,8 @@ def make_handler(node: Web):
                     node.set_agent(req.get("agent") or "")
                 elif self.path == "/api/stop":
                     node.stop()
+                elif node.agent and self.path in ("/api/goto", "/api/halt", "/api/drive"):
+                    pass                    # with an agent the human only talks
                 elif self.path == "/api/chat" and (req.get("text") or "").strip():   # the sim logs it as 'human @'
                     node.pub_chat.publish(String(data=req["text"].strip()[:1000]))
                 elif self.path == "/api/goto":

@@ -28,8 +28,8 @@ The AI answers with one or **several** tool calls; `return self.do(calls, usage)
 
 | tool | arguments | what it does |
 |---|---|---|
-| `move` | meters | drive straight, negative is back; refused if there is not enough room ahead |
-| `turn` | degrees | left is positive, right is negative |
+| `move` | meters | drive straight, negative is back; shortened to the room there is ahead |
+| `turn` | side, degrees | side is "left" or "right" |
 | `photo_click` | u, v (0–1000) | drive to a point seen in the photo |
 | `map_click` | u, v (0–1000) | drive to a point on the map picture |
 | `done` | text | stop, tell the human, report the task as finished (a question to the human also ends the task) |

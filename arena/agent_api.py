@@ -30,9 +30,9 @@ from arena.llm import tool
 
 # The robot's commands as AI tools: give them to think(..., tools=TOOLS) and return self.do(calls, usage).
 TOOLS = [
-    tool("move", "drive straight; meters, negative is back", meters="number"),
-    tool("turn", "rotate counter-clockwise by degrees (ROS convention): left is positive, right is negative, "
-                 "e.g. right 90 is -90", degrees="number"),
+    tool("move", "drive straight ahead; meters, negative is back. The robot cannot move sideways: "
+                 "to go left or right, first turn that side (90), then move", meters="number"),
+    tool("turn", 'turn on the spot; side is "left" or "right"', side="string", degrees="number"),
     tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", u="integer", v="integer"),
     tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", u="integer", v="integer"),
     tool("done", "talk to the human and stop: answer a greeting or question, say what you did, or ask", text="string"),
@@ -189,12 +189,19 @@ class StepAgent(BaseAgent):
                 self.goal, self._queue = "", []
                 return Action(finish=str(args.get("text") or "done"))
             if name == "turn":
-                return Action(turn=float(args["degrees"]))
+                side = {"left": 1, "right": -1}[str(args["side"]).lower()]     # Action.turn: + = left
+                return Action(turn=side * abs(float(args["degrees"])))
             if name == "move":
                 meters = float(args["meters"])
-                if meters > 0 and meters > robot.front_m - 0.1:  # never trust the AI blindly
-                    self._give_up(f"move FAILED, not driven: only {robot.front_m:.1f} m free ahead; the commands before it are done")
-                    return Action()
+                free = max(0.0, round(robot.front_m - 0.2, 2))   # never trust the AI blindly
+                if meters > free:                                # drive only as far as there is room
+                    note = f"only {free:.1f} m free ahead"
+                    self._remember(note)
+                    print(note, flush=True)
+                    if free < 0.1:
+                        self.goal, self._queue = "", []
+                        return Action(finish="I cannot move forward, something is in the way.")
+                    meters = free
                 return Action(move=meters)
             if name in ("photo_click", "map_click"):             # u, v from 0 to 1000 -> pixels
                 height, width = self._sizes[name][:2]

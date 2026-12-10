@@ -30,8 +30,8 @@ from arena.llm import tool
 
 # The robot's commands as AI tools: give them to think(..., tools=TOOLS) and return self.do(calls, usage).
 TOOLS = [
-    tool("move", "drive straight ahead; meters, negative is back. The robot cannot move sideways: "
-                 "to go left or right, first turn that side (90), then move", saw="string", meters="number"),
+    tool("move", "drive. direction: forward, back, left or right; for left or right the robot turns that way "
+                 "by itself and then drives, so do not call turn for it", saw="string", direction="string", meters="number"),
     tool("turn", 'turn on the spot; side is "left" or "right"', saw="string", side="string", degrees="number"),
     tool("photo_click", "you see the goal in picture 1: drive there; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
     tool("map_click", "drive to a place on picture 2, the map; u, v from 0 to 1000", saw="string", u="integer", v="integer"),
@@ -203,7 +203,12 @@ class StepAgent(BaseAgent):
                 side = {"left": 1, "right": -1}[str(args["side"]).lower()]     # Action.turn: + = left
                 return Action(turn=side * abs(float(args["degrees"])))
             if name == "move":
-                meters = float(args["meters"])
+                way, meters = str(args["direction"]).lower(), abs(float(args["meters"]))
+                if way in ("left", "right"):                     # turn there first, then drive straight
+                    self._queue.insert(0, ("move", {"direction": "forward", "meters": meters}))
+                    return Action(turn=90.0 if way == "left" else -90.0)
+                if way == "back":
+                    return Action(move=-meters)
                 free = max(0.0, round(robot.front_m - 0.2, 2))   # never trust the AI blindly
                 if meters > free:                                # drive only as far as there is room
                     note = f"something is in the way, only {free:.1f} m free ahead"

@@ -30,7 +30,7 @@ The AI answers with one or **several** tool calls; `return self.do(calls, usage)
 
 | tool | arguments | what it does |
 |---|---|---|
-| `move` | meters | drive straight, negative is back; shortened to the room there is ahead |
+| `move` | direction, meters | forward, back, left or right (for left/right it turns first); shortened to the room there is ahead |
 | `turn` | side, degrees | side is "left" or "right" |
 | `photo_click` | u, v (0–1000) | drive to a point seen in the photo |
 | `map_click` | u, v (0–1000) | drive to a point on the map picture |

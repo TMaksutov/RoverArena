@@ -40,12 +40,14 @@ $('stop').onclick=()=>post('/api/stop');
 $('chat').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){post('/api/chat',{text:e.target.value});e.target.value=''}};
 function startStreams(){$('view').src=SP+'/stream/view?'+Date.now();$('cam').src=SP+'/stream/cam?'+Date.now()}
 startStreams();
-let lastInfo=null,run=null,lastLine={};
+let lastInfo=null,run=null,lastLine={},first='';
 async function poll(){try{let r=await (await fetch('/api/state?since='+next)).json();
- if(r.run!==run){if(run!==null){$('login').querySelectorAll('div').forEach(d=>d.remove());$('logout').querySelectorAll('div').forEach(d=>d.remove());lastLine={}}
+ if(r.run!==run){if(run!==null){$('login').querySelectorAll('div').forEach(d=>d.remove());$('logout').querySelectorAll('div').forEach(d=>d.remove());lastLine={};first=''}
   run=r.run;if(next){next=0;r=await (await fetch('/api/state?since=0')).json()}}
  st=r.state;
- if($('tele').textContent!==(r.now||''))$('tele').textContent=r.now||'';$('tele').style.display=r.now?'':'none';   // exactly what the agent told the AI the last time it asked
+ if(!first&&r.agent&&st&&st.pose)first=`position: (${Math.round(st.pose[0])}, ${Math.round(st.pose[1])})\ndirection: ${Math.round(st.pose[2]*180/Math.PI)} degrees (0 = right on the map, 90 = up)\nfree ahead: ${st.front_m} m${st.bumped?` (bumped from ${st.bumped})`:''}`;
+ const tele=r.now||(r.agent?first:'');   // what the agent told the AI the last time it asked; before the first time, where the robot starts
+ if($('tele').textContent!==tele)$('tele').textContent=tele;$('tele').style.display=tele?'':'none';
  if(r.running&&document.activeElement!==$('agent')&&$('agent').value!==r.agent){$('agent').value=r.agent;mode()}   // e.g. after a page reload
  if(r.info&&JSON.stringify(r.info)!==lastInfo){lastInfo=JSON.stringify(r.info);info=r.info;if(info.camera)$('camres').textContent='agent photo '+info.camera.width+'×'+info.camera.height+', '+info.camera.fov_deg+'° FOV';mapImg.src='/map.png?'+Date.now();startStreams()}
  for(const e of r.events){const inp=/^\[robot\] (human|says):/.test(e.text),side=inp?'login':'logout',box=$(side);

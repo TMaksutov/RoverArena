@@ -3,9 +3,13 @@
 from arena.agent_api import TOOLS, StepAgent
 from arena.llm import think
 
-# TOOLS are the robot's commands, the AI picks from them (they are in arena/agent_api.py):
-#   move(meters), turn(degrees, left is +), photo_click(u, v), map_click(u, v), done(text)
-# It may pick several at once; they run in that order.
+# TOOLS are all the commands the AI can give the robot (already defined in arena/agent_api.py):
+#   move(meters)         drive straight; negative is back
+#   turn(degrees)        turn on the spot; positive is left, negative is right
+#   photo_click(u, v)    drive to a point seen in the camera photo; u, v from 0 to 1000
+#   map_click(u, v)      drive to a point on the map picture; u, v from 0 to 1000
+#   done(text)           stop and tell the human: an answer, a report or a question
+# The AI may give several at once; the robot runs them one after another.
 
 
 class Agent(StepAgent):

@@ -139,7 +139,7 @@ class SimNode(Node):
 
         # renderers (created lazily in the sim thread: OpenGL context)
         self.cam_r = self.view_r = None
-        self.view = {"azimuth": 0.0, "elevation": -15.0, "distance": 1.3}   # chase camera, offsets from the robot heading
+        self.view = {"azimuth": 215.0, "elevation": -12.0, "distance": 0.9}   # chase camera, offsets from the robot heading
 
         # state
         self.step_i = 0
@@ -548,6 +548,26 @@ class SimNode(Node):
         self._reach = want if want < self._reach else self._reach + (want - self._reach) * 0.15
         return az + self._swing, max(0.3, min(dist, self._reach))
 
+    def clear_lens(self, aim, az, el, dist):
+        """Nothing right in front of the lens: a chair or door frame there fills the picture for a moment,
+        which looks like a flash. Come closer until the way ahead is free."""
+        pos, gid = np.zeros(3), np.zeros(1, np.int32)
+        for _ in range(4):
+            cel = math.cos(math.radians(el))
+            fwd = np.array([cel * math.cos(math.radians(az)), cel * math.sin(math.radians(az)), math.sin(math.radians(el))])
+            pos[:] = np.asarray(aim) - dist * fwd
+            near = []
+            for turn, tilt in ((0, 0), (-35, 0), (35, 0), (0, -22), (0, 22), (-35, -22), (35, -22)):
+                a, e = math.radians(az + turn), math.radians(el + tilt)
+                ray = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
+                h = mujoco.mj_ray(self.model, self.data, pos, ray, self._geomgrp, 1, self._rover_body, gid)
+                if 0 <= h < 0.25:
+                    near.append(h)
+            if not near or dist <= 0.45:
+                break
+            dist = max(0.45, dist - max(near) - 0.1)
+        return dist
+
     def render_view(self):
         if self.view_r is None:
             self.view_r = mujoco.Renderer(self.model, 405, 720)
@@ -564,7 +584,8 @@ class SimNode(Node):
         az, dist = self.clear_view(x, y, math.degrees(self._cam_yaw) + v["azimuth"], v["elevation"], v["distance"])
         cam.distance, cam.elevation, cam.azimuth = dist, v["elevation"], az
         a = math.radians(az)                             # aim ahead of and above the rover: it sits low in the frame
-        cam.lookat[:] = [x + 0.18 * dist * math.cos(a), y + 0.18 * dist * math.sin(a), 0.12 + 0.06 * dist]
+        cam.lookat[:] = [x + 0.18 * dist * math.cos(a), y + 0.18 * dist * math.sin(a), 0.09 + 0.06 * dist]
+        cam.distance = dist = self.clear_lens(cam.lookat, az, v["elevation"], dist)
         if not hasattr(self, "_view_opt"):
             self._view_opt = mujoco.MjvOption()
             self._view_opt.geomgroup[:] = 0

@@ -23,19 +23,6 @@ def is_local() -> bool:
     return os.environ.get("LLM", "").lower() == "local"
 
 
-def model_name() -> str:
-    """For the web page: which model answers, and where. Locally the server says which file (and so which
-    quantization, e.g. Q8_0) it has loaded."""
-    if not is_local():
-        return f"{MODEL}, OpenRouter"
-    try:
-        url = os.environ.get("LLM_URL", LOCAL_URL).rstrip("/") + "/models"
-        loaded = json.load(urllib.request.urlopen(url, timeout=1))["data"][0]["id"]
-        return os.path.basename(loaded).removesuffix(".gguf") + ", on this computer"
-    except Exception:
-        return LOCAL_MODEL + ", on this computer (model server not ready)"
-
-
 def tool(name: str, description: str, **arguments):
     """A command the AI may call, e.g. tool("turn", "turn left or right", degrees="number")."""
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {

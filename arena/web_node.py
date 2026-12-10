@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,10 +27,35 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
-from arena.llm import model_name
+from arena.llm import LOCAL_URL, MODEL, is_local
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webui.html")
+LLM_HOME = os.environ.get("LLM_HOME", "D:" + os.sep + "ai-models")      # llama.cpp and the model files
+
+
+def models() -> dict:
+    """The model menu: {id: label}. Local = every quantization of the model that is downloaded (see README)."""
+    files = glob.glob(os.path.join(LLM_HOME, "Qwen3.5-4B", "Qwen3.5-4B-*.gguf")) if os.name == "nt" else []
+    local = {q: f"Local 4B {q}" for q in sorted((os.path.basename(f)[len("Qwen3.5-4B-"):-5] for f in files), reverse=True)}
+    return {**local, "openrouter": "OpenRouter " + MODEL.split("/")[-1]}
+
+
+def server(path: str):
+    """GET from the local model server; None if it is not running or still loading."""
+    url = os.environ.get("LLM_URL", LOCAL_URL).rstrip("/").removesuffix("/v1") + path
+    try:
+        return json.load(urllib.request.urlopen(url, timeout=1))
+    except (OSError, ValueError):
+        return None
+
+
+def loaded() -> str:
+    """Which quantization the local server has loaded ('' = none)."""
+    reply = server("/v1/models")
+    return os.path.basename(reply["data"][0]["id"])[len("Qwen3.5-4B-"):-5] if reply else ""
+
+
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
 
@@ -40,7 +66,8 @@ class Web(Node):
         self.jpg = {"view": None, "cam": None}
         self.frame = threading.Condition()           # MJPEG writers wait on it: a new frame goes out at once
         self.events, self.procs, self.run_dir, self.ever, self.run_id, self.bumps = [], [], None, False, 0, 0
-        self.agent = self.model = ""
+        self.agent = self.note = ""
+        self.choice = (loaded() or "Q8_0") if is_local() else "openrouter"
         self.lock = threading.Lock()
         self.pub_chat = self.create_publisher(String, "/arena/chat", 10)
         self.pub_ui = self.create_publisher(String, "/arena/ui", 10)
@@ -112,8 +139,35 @@ class Web(Node):
         if agent in agents():
             env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             self.procs.append(self._spawn([sys.executable, "-m", "arena.agent_node", agent], env, "agent"))
-        self.model = model_name() if self.agent else ""
         self.add("sys", f"--- agent: {agent or 'none (sandbox)'}")
+
+    def set_model(self, choice):
+        """Which model the agents ask. The agent starts again (clean) once the model is ready."""
+        if choice not in models() or self.note:      # one loading at a time
+            return
+        self.choice = choice
+        os.environ["LLM"] = "openrouter" if choice == "openrouter" else "local"      # for agents started from now
+        if choice == "openrouter" or loaded() == choice:
+            return self.set_agent(self.agent)
+        self.note = f"loading {choice}, about half a minute..."
+        self.set_agent(self.agent)
+        threading.Thread(target=self._load, args=(choice,), daemon=True).start()
+
+    def _load(self, choice):
+        subprocess.call(["wmic", "process", "where", "name='llama-server.exe' and commandline like '%8090%'",
+                         "call", "terminate"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        small = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=7)      # minimized
+        subprocess.Popen(["cmd", "/c", os.path.join(ROOT, "local_llm.bat"), choice],
+                         startupinfo=small, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        end = time.time() + 180
+        while time.time() < end and not server("/health"):
+            time.sleep(1)
+        ready = bool(server("/health"))
+        self.note = ""
+        self.set_agent(self.agent)                  # a clean start: the questions while loading failed
+        if not ready:
+            self.add("fail", f"the local model {choice} did not start: see its window")
 
     def _spawn(self, cmd, env, tag):
         p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -209,12 +263,12 @@ def make_handler(node: Web):
             if p in ("/", "/index.html"):
                 return self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
             if p == "/api/config":
-                return self.send({"scenes": scenes(), "agents": agents()})
+                return self.send({"scenes": scenes(), "agents": agents(), "models": models()})
             if p == "/api/state":
                 m = re.search(r"since=(\d+)", q)
                 since = int(m.group(1)) if m else 0
                 with node.lock:
-                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "model": node.model if node.agent else "", "now": node.now,
+                    return self.send({"running": node.running(), "ever": node.ever, "run": node.run_id, "info": node.info, "state": node.state, "agent": node.agent, "model": node.choice, "note": node.note, "now": node.now,
                                       "events": node.events[since:], "next": len(node.events)})
             if p == "/stream/view":
                 return self.mjpeg("view")
@@ -236,6 +290,8 @@ def make_handler(node: Web):
                     node.start(req)
                 elif self.path == "/api/agent":
                     node.set_agent(req.get("agent") or "")
+                elif self.path == "/api/model":
+                    node.set_model(req.get("model") or "")
                 elif self.path == "/api/stop":
                     node.stop()
                 elif node.agent and self.path in ("/api/goto", "/api/halt", "/api/drive"):

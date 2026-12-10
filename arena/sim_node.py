@@ -56,7 +56,8 @@ VISIT_STEP, SEEN_CELL = 0.25, 0.25
 FRONT_MAX = 5.0
 FOOT_X0, FOOT_X1 = -0.097, 0.097
 MAX_LINEAR, MAX_ANGULAR = 0.9, 2.6
-ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0
+ACC_LINEAR, ACC_ANGULAR = 2.5, 14.0      # speeding up, m/s^2 and rad/s^2
+BRAKE_LINEAR, BRAKE_ANGULAR = 5.0, 60.0   # slowing down: stops within ~5 cm / ~2 deg after the key is let go
 CAM_W, CAM_H, CAM_FOV = 512, 288, 60.0     # 16:9, about 91 deg wide as before
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
 
@@ -327,8 +328,10 @@ class SimNode(Node):
         d = self.data
         for k in range(n):
             (v, w), (tv, tw) = self.cmd, self.target
-            v += min(max(tv - v, -ACC_LINEAR * self.dt), ACC_LINEAR * self.dt)
-            w += min(max(tw - w, -ACC_ANGULAR * self.dt), ACC_ANGULAR * self.dt)
+            al = (BRAKE_LINEAR if abs(tv) < abs(v) or tv * v < 0 else ACC_LINEAR) * self.dt
+            aa = (BRAKE_ANGULAR if abs(tw) < abs(w) or tw * w < 0 else ACC_ANGULAR) * self.dt
+            v += min(max(tv - v, -al), al)
+            w += min(max(tw - w, -aa), aa)
             self.cmd = [v, w]
             yaw = d.qpos[2]
             d.ctrl[0], d.ctrl[1], d.ctrl[2] = v * math.cos(yaw), v * math.sin(yaw), w
@@ -512,10 +515,10 @@ class SimNode(Node):
         x, y, yaw = self.pose()
         cam = mujoco.MjvCamera()
         cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-        now = time.perf_counter()                        # the view trails the rover's turn like a car-sim chase camera
+        now = time.perf_counter()                        # the view trails the turn a little (longer: it seems to keep turning)
         if getattr(self, "_cam_yaw", None) is None:
             self._cam_yaw, self._cam_t = yaw, now
-        k = 1.0 - math.exp(-(now - self._cam_t) / 0.45)
+        k = 1.0 - math.exp(-(now - self._cam_t) / 0.1)
         self._cam_t = now
         self._cam_yaw += math.atan2(math.sin(yaw - self._cam_yaw), math.cos(yaw - self._cam_yaw)) * k
         az, dist = self.clear_view(x, y, math.degrees(self._cam_yaw) + v["azimuth"], v["elevation"], v["distance"])

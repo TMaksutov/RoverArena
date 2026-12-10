@@ -28,7 +28,7 @@ Real time: the loop sleeps when ahead. `--fast` drops the wall clock for tests.
 ## Robot model
 
 The robot is a kinematic-ish planar rover: velocity actuators on x, y and yaw, with force limits (14 N) and
-acceleration ramps (2.5 m/s², 14 rad/s²). Top speed is 0.9 m/s and 2.6 rad/s. `/cmd_vel` holds for 0.6 s.
+acceleration ramps (2.5 m/s², 14 rad/s² speeding up; 5 m/s², 60 rad/s² braking, so it stops ~2° after a key is let go). Top speed is 0.9 m/s and 2.6 rad/s. `/cmd_vel` holds for 0.6 s.
 Bump = a penetrating contact on the rover box.
 
 The wheels spin and the body shakes in proportion to the **measured** motion. Both are for looks only, so

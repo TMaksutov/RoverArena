@@ -248,7 +248,6 @@ class SimNode(Node):
             a["linear"] = a["angular"] = 0.0
             self.finished = True
             self.nav.stop()
-            print(f"[robot] finished at {self.sim_time:.1f} s: {a['report']}", flush=True)
         lin, ang = float(a.get("linear") or 0.0), float(a.get("angular") or 0.0)
         auto = self.nav.state in ("driving", "turning", "moving")
         if not self.manual_until and (lin or ang or not auto):    # a zero Action must not stop a running go_to
@@ -312,7 +311,10 @@ class SimNode(Node):
                                       default=str) + "\n")
         self.tools_f.flush()
         a = json.dumps(args, default=str) if not isinstance(args, str) else args
-        print(f"[robot] tool @ {self.sim_time:.1f}s: {name}({a}) -> {result}", flush=True)
+        if name == "finish":                      # show only what the robot says
+            print(f"[robot] says: {args.get('answer', 'done')}", flush=True)
+        elif not (name in ("look", "cancel") and args == ""):   # routine steps: in tools.jsonl only
+            print(f"[robot] tool @ {self.sim_time:.1f}s: {name}({a}) -> {result}", flush=True)
 
     # ------------------------------------------------------------------ robot
     def pose(self):
@@ -594,7 +596,6 @@ class SimNode(Node):
             self.set_velocity(0.0, 0.0)
         if self.finished and self.human_inbox:
             self.finished = False
-            print("[robot] sandbox: new message, robot continues", flush=True)
         pose = self.pose()
         # photo
         photo = None

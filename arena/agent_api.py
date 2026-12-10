@@ -140,6 +140,7 @@ class StepAgent(BaseAgent):
         """A command failed: forget the rest and let step() decide again."""
         self._queue = []
         self._remember(why)
+        print(why, flush=True)
 
     def act(self, robot: Observation) -> Action:
         bumped, self._bumped = robot.collided and not self._bumped, robot.collided

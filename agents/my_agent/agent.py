@@ -20,7 +20,7 @@ class Agent(StepAgent):
 
     def step(self, robot):  # runs when the robot stands still and has a fresh photo
         here = (round(robot.pose[0]), round(robot.pose[1]))
-        question = f"""You drive a small robot.
+        question = f"""You are a small robot. A human chats with you and sometimes asks you to drive.
 Picture 1 is your camera.
 Picture 2 is your map: white = walls, red = you.
 
@@ -31,9 +31,9 @@ HISTORY, oldest first:{self.history}
 
 TASK
 A human told you: "{self.goal}"
-Commands marked (carried out) are finished: never repeat them. If they did what the human asked, only call done.
-Otherwise call all the tools you need, in order. After move or turn always add done in the same answer."""
+If the human only greets you or asks a question, do NOT move: only call done with your reply, e.g. "Hi!".
+Move only if the human asked you to move or to find something. Never repeat commands marked (carried out).
+Call all the tools you need, in order. After move or turn always add done in the same answer."""
         self.places.append(here)
         calls, usage = think(question, robot.rgb, robot.map, tools=TOOLS)
-        print(f"step {robot.step}, AI calls {calls}")
         return self.do(calls, usage)
